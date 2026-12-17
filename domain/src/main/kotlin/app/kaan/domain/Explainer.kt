@@ -17,8 +17,9 @@ class Explanation(
 
 /**
  * Plain-language text for a check, in English and Hindi. It describes what changed (which
- * channel, which frequency range, how many dB) and offers generic things to check first. It never
- * names a fault: the pointers are where to look, not a diagnosis.
+ * channel, which frequency range, how many dB) and offers generic places to look first. It does not
+ * diagnose: it never says a part is faulty, and the "look first" pointers are unvalidated heuristics
+ * keyed on frequency range, not findings about this machine.
  *
  * The Hindi text should be read by a native speaker before it is shown to users.
  */
@@ -71,7 +72,20 @@ object Explainer {
         return Explanation(statusLabel(record.status, lang), lines, footer(lang))
     }
 
-    fun problemText(code: ProblemCode, lang: Language): String = when (code) {
+    /**
+     * What went wrong and what to do about it. [channel] matters for UNSTEADY: a steady hand cannot
+     * fix a microphone that hears changing room noise.
+     */
+    fun problemText(code: ProblemCode, lang: Language, channel: Channel? = null): String =
+        if (code == ProblemCode.UNSTEADY && channel == Channel.SOUND) {
+            t(lang,
+                "The sound kept changing during the recording (other machines or people nearby). Wait for a steadier moment and try again.",
+                "रिकॉर्डिंग के दौरान आवाज़ बदलती रही (पास की दूसरी मशीनें या लोग)। थोड़ी स्थिर आवाज़ का समय देखकर फिर कोशिश करें।")
+        } else {
+            genericProblemText(code, lang)
+        }
+
+    private fun genericProblemText(code: ProblemCode, lang: Language): String = when (code) {
         ProblemCode.TOO_SHORT -> t(lang,
             "The recording was too short. Keep the phone on the machine for the full time.",
             "रिकॉर्डिंग बहुत छोटी थी। पूरे समय फ़ोन को मशीन पर रखें।")
@@ -93,6 +107,12 @@ object Explainer {
         ProblemCode.INCONSISTENT_BASELINE -> t(lang,
             "This check is very different from the earlier healthy checks. Press the phone in the same spot with the machine running normally and try again. If the machine really changed, use \"Learn normal again\".",
             "यह जाँच पहले की सही जाँचों से बहुत अलग है। मशीन के सामान्य चलते समय फ़ोन को उसी जगह दबाकर फिर कोशिश करें। अगर मशीन सच में बदल गई है तो \"सामान्य स्थिति फिर से सिखाएँ\" चुनें।")
+        ProblemCode.UNSUPPORTED_DEVICE -> t(lang,
+            "This phone's accelerometer or microphone is too slow for Kaan, so it cannot check machines. Trying again will not help.",
+            "इस फ़ोन का एक्सेलेरोमीटर या माइक्रोफ़ोन Kaan के लिए बहुत धीमा है, इसलिए यह मशीनें नहीं जाँच सकता। दोबारा कोशिश से कुछ नहीं बदलेगा।")
+        ProblemCode.BASELINE_SETTINGS_CHANGED -> t(lang,
+            "The microphone or sensor settings are not the same as when this machine was set up (for example a headset is plugged in). Unplug it and try again, or use \"Learn normal again\".",
+            "माइक्रोफ़ोन या सेंसर की सेटिंग वैसी नहीं है जैसी इस मशीन को जोड़ते समय थी (जैसे हेडसेट लगा है)। उसे हटाकर फिर कोशिश करें, या \"सामान्य स्थिति फिर से सिखाएँ\" चुनें।")
     }
 
     /** Lines for a one-page health record: the machine, today's result, recent history. */

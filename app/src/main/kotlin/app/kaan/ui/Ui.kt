@@ -48,8 +48,20 @@ object Ui {
         MachineKind.OTHER -> t(lang, "Other", "अन्य")
     }
 
-    fun dateTime(epochMs: Long): String =
-        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.getDefault()).format(Date(epochMs))
+    // DateFormat is costly to build and not thread-safe; the UI formats on the main thread only.
+    // The locale is part of the key so a language change at runtime is honoured.
+    private var cachedLocale: Locale? = null
+    private var cachedFormat: DateFormat? = null
+
+    fun dateTime(epochMs: Long): String {
+        val locale = Locale.getDefault()
+        val format = cachedFormat?.takeIf { cachedLocale == locale }
+            ?: DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).also {
+                cachedLocale = locale
+                cachedFormat = it
+            }
+        return format.format(Date(epochMs))
+    }
 }
 
 @Composable

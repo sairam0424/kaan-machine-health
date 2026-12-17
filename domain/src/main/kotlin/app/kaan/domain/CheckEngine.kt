@@ -29,6 +29,12 @@ enum class ProblemCode {
 
     /** A baseline check differs so much from the earlier healthy checks that it cannot be the same machine state. */
     INCONSISTENT_BASELINE,
+
+    /** The phone's accelerometer or microphone is too slow for Kaan. Repeating the check cannot help. */
+    UNSUPPORTED_DEVICE,
+
+    /** The analysis settings stored with the machine's baseline no longer match this recording (for example another microphone). */
+    BASELINE_SETTINGS_CHANGED,
 }
 
 data class Problem(val code: ProblemCode, val channel: Channel?, val detail: String)
@@ -72,12 +78,14 @@ object CheckEngine {
             audioPipeline = audioPipeline(machine, input)
             vib = vibPipeline.process(input.tSeconds, input.x, input.y, input.z)
             snd = audioPipeline.process(input.pcm)
+        } catch (e: SettingsMismatch) {
+            return CheckOutcome.Rejected(listOf(Problem(ProblemCode.BASELINE_SETTINGS_CHANGED, e.channel, e.message.orEmpty())))
         } catch (e: InvalidRecordingException) {
             return CheckOutcome.Rejected(listOf(Problem(e.reason.toCode(), null, e.message ?: e.reason.name)))
         } catch (e: IllegalArgumentException) {
             return CheckOutcome.Rejected(listOf(Problem(ProblemCode.INVALID_DATA, null, e.message ?: "invalid recording")))
         } catch (e: IllegalStateException) {
-            // For example a band with no spectral bin, or stored settings that no longer match.
+            // For example a band with no spectral bin.
             return CheckOutcome.Rejected(listOf(Problem(ProblemCode.INVALID_DATA, null, e.message ?: "invalid state")))
         }
 
@@ -86,7 +94,7 @@ object CheckEngine {
         if (problems.isNotEmpty()) return CheckOutcome.Rejected(problems)
 
         return if (!machine.baselineComplete) {
-            addBaselineCheck(machine, vibPipeline, audioPipeline, vib, snd)
+            addBaselineCheck(machine, vibPipeline, audioPipeline, vib, snd, thresholds)
         } else {
             score(machine, vib, snd, nowEpochMs, thresholds)
         }
@@ -98,17 +106,18 @@ object CheckEngine {
         audioPipeline: AudioPipeline,
         vib: ChannelResult,
         snd: ChannelResult,
+        thresholds: DriftThresholds,
     ): CheckOutcome {
         // A baseline check that disagrees strongly with the earlier ones (machine off, a different
-        // spot, a different state) must not become part of "normal".
+        // spot, a different state) must not become part of "normal". The same thresholds apply as when scoring.
         val inconsistent = ArrayList<Problem>()
         machine.vibration?.let {
-            if (BaselineConsistency.isInconsistent(it.vectors, vib.profile.bandDb)) {
+            if (BaselineConsistency.isInconsistent(it.vectors, vib.profile.bandDb, thresholds)) {
                 inconsistent += Problem(ProblemCode.INCONSISTENT_BASELINE, Channel.VIBRATION, "differs from the earlier healthy checks")
             }
         }
         machine.sound?.let {
-            if (BaselineConsistency.isInconsistent(it.vectors, snd.profile.bandDb)) {
+            if (BaselineConsistency.isInconsistent(it.vectors, snd.profile.bandDb, thresholds)) {
                 inconsistent += Problem(ProblemCode.INCONSISTENT_BASELINE, Channel.SOUND, "differs from the earlier healthy checks")
             }
         }
@@ -146,8 +155,14 @@ object CheckEngine {
             vibDrift.signalLost && soundDrift.signalLost -> CheckStatus.SIGNAL_LOST
             else -> maxOf(vibDrift.status.toCheck(), soundDrift.status.toCheck())
         }
-        val notes = (vibDrift.topChanges(NOTES_PER_CHANNEL).map { it to Channel.VIBRATION } +
-            soundDrift.topChanges(NOTES_PER_CHANNEL).map { it to Channel.SOUND })
+        // Only channels that actually changed are listed: ordinary scatter in a quiet channel is not
+        // "what changed", and it would hide the case where only the microphone noticed something.
+        val notes = (
+            (if (vibDrift.status == DriftStatus.NORMAL) emptyList() else vibDrift.topChanges(NOTES_PER_CHANNEL))
+                .map { it to Channel.VIBRATION } +
+                (if (soundDrift.status == DriftStatus.NORMAL) emptyList() else soundDrift.topChanges(NOTES_PER_CHANNEL))
+                    .map { it to Channel.SOUND }
+            )
             .sortedByDescending { abs(it.first.z) }
             .map { (c, channel) -> ChangeNote(channel, c.lowHz, c.highHz, c.deltaDb) }
         val worst = if (vibDrift.score >= soundDrift.score) vibDrift else soundDrift
@@ -170,16 +185,23 @@ object CheckEngine {
         val stored = machine.vibration
             ?: return VibrationPipeline.forNativeRate(Resampler.medianRateHz(input.tSeconds))
         return VibrationPipeline(stored.fs, stored.plan(), stored.segmentLength).also {
-            check(it.analysisKey == stored.analysisKey) { "stored vibration settings do not match ${stored.analysisKey}" }
+            if (it.analysisKey != stored.analysisKey) {
+                throw SettingsMismatch(Channel.VIBRATION, "stored vibration settings ${stored.analysisKey} do not match ${it.analysisKey}")
+            }
         }
     }
 
     private fun audioPipeline(machine: Machine, input: RecordingInput): AudioPipeline {
         val stored = machine.sound ?: return AudioPipeline.forSampleRate(input.audioRateHz)
         return AudioPipeline(input.audioRateHz, stored.plan(), stored.segmentLength).also {
-            check(it.analysisKey == stored.analysisKey) { "stored sound settings do not match ${stored.analysisKey}" }
+            if (it.analysisKey != stored.analysisKey) {
+                throw SettingsMismatch(Channel.SOUND, "stored sound settings ${stored.analysisKey} do not match ${it.analysisKey}")
+            }
         }
     }
+
+    /** The settings stored with a baseline cannot be rebuilt from this recording. */
+    private class SettingsMismatch(val channel: Channel, message: String) : RuntimeException(message)
 
     private fun DriftStatus.toCheck(): CheckStatus = when (this) {
         DriftStatus.NORMAL -> CheckStatus.NORMAL
@@ -197,6 +219,7 @@ object CheckEngine {
     private fun InvalidReason.toCode(): ProblemCode = when (this) {
         InvalidReason.TOO_SHORT -> ProblemCode.TOO_SHORT
         InvalidReason.RATE_MISMATCH -> ProblemCode.RATE_MISMATCH
+        InvalidReason.UNSUPPORTED_RATE -> ProblemCode.UNSUPPORTED_DEVICE
         InvalidReason.NON_FINITE, InvalidReason.BAD_TIMESTAMPS -> ProblemCode.INVALID_DATA
     }
 }

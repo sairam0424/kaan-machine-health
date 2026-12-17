@@ -19,15 +19,17 @@ import app.kaan.capture.toCaptureData
 import app.kaan.domain.CaptureFiles
 import app.kaan.domain.CheckEngine
 import app.kaan.domain.CheckOutcome
+import app.kaan.domain.CheckPersistence
 import app.kaan.domain.CheckRecord
 import app.kaan.domain.Explainer
 import app.kaan.domain.JsonFileMachineRepository
 import app.kaan.domain.Language
 import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
+import app.kaan.domain.PersistResult
 import app.kaan.domain.Problem
+import app.kaan.ui.Ui
 import java.io.File
-import java.io.IOException
 import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.CancellationException
@@ -67,6 +69,9 @@ sealed interface LabUi {
  * [KaanApp]), so recreating the Activity never orphans a running scan. Compose state is written on
  * the main thread only: background work posts through [main]. Only one recording runs at a time,
  * because there is one microphone and one accelerometer.
+ *
+ * Ordinary checks keep nothing but the machine's own file (spectra and history). Only the Lab
+ * screen saves a raw recording, because the user asked for one there.
  */
 class AppController(private val context: Context) {
     private val repository = JsonFileMachineRepository(File(context.filesDir, "machines"))
@@ -85,14 +90,27 @@ class AppController(private val context: Context) {
     var screen by mutableStateOf<Screen>(Screen.MachineList); private set
     var lab by mutableStateOf<LabUi>(LabUi.Idle); private set
 
+    /** Raw recordings saved by the Lab screen and still on the phone. */
+    var recordingCount by mutableStateOf(0); private set
+
+    /** A message the user must see (for example a failed save), shown until dismissed. */
+    var notice by mutableStateOf<String?>(null); private set
+
     init {
-        refresh()
+        val loaded = repository.loadAll()
+        machines = loaded.machines
+        unreadableFiles = loaded.unreadableFiles
     }
 
     fun machine(id: String): Machine? = machines.firstOrNull { it.id == id }
 
     fun open(target: Screen) {
+        if (target == Screen.Lab) recordingCount = CaptureExporter.count(context)
         screen = target
+    }
+
+    fun dismissNotice() {
+        notice = null
     }
 
     fun toggleLanguage() {
@@ -100,29 +118,33 @@ class AppController(private val context: Context) {
         prefs.edit().putString(KEY_LANGUAGE, language.name).apply()
     }
 
-    fun addMachine(name: String, kind: MachineKind): Machine {
+    /** Returns the new machine, or null when it could not be saved (the user is told why). */
+    fun addMachine(name: String, kind: MachineKind): Machine? {
         val machine = Machine(
             id = UUID.randomUUID().toString(),
             name = name.trim().ifEmpty { "Machine" },
             kind = kind,
             createdAtEpochMs = System.currentTimeMillis(),
         )
-        repository.save(machine)
-        refresh()
+        guarded("Could not save the machine", "मशीन सहेजी नहीं जा सकी") { repository.save(machine) } ?: return null
+        replaceMachine(machine)
         return machine
     }
 
     fun deleteMachine(id: String) {
-        repository.delete(id)
-        refresh()
+        guarded("Could not delete the machine", "मशीन हटाई नहीं जा सकी") { repository.delete(id) } ?: return
+        machines = machines.filterNot { it.id == id }
         screen = Screen.MachineList
     }
 
     /** Forget the learned normal (the history is kept) so the machine can be taught again. */
     fun resetBaseline(id: String) {
-        val machine = repository.get(id) ?: return
-        repository.save(machine.withoutBaseline())
-        refresh()
+        guarded("Could not reset this machine", "मशीन रीसेट नहीं हो सकी") {
+            val machine = repository.get(id) ?: return@guarded
+            val reset = machine.withoutBaseline()
+            repository.save(reset)
+            replaceMachine(reset)
+        }
     }
 
     fun cancelScan() {
@@ -153,12 +175,16 @@ class AppController(private val context: Context) {
                 }
                 buzz(200)
                 post { screen = Screen.Checking(machineId, CheckPhase.Analysing) }
-                // Read the machine again now: the copy from 36 seconds ago may be out of date.
+                // Read the machine again now: the copy from before the recording may be out of date.
                 val machine = repository.get(machineId) ?: throw IllegalStateException("This machine no longer exists.")
-                val result = persist(analyse(machine, raw))
+                val persisted = CheckPersistence.apply(repository, analyse(machine, raw))
                 post {
-                    refresh()
-                    screen = Screen.Result(machineId, result)
+                    when (persisted) {
+                        is PersistResult.BaselineSaved -> replaceMachine(persisted.machine)
+                        is PersistResult.Scored -> replaceMachine(persisted.machine)
+                        is PersistResult.Rejected, is PersistResult.SaveFailed -> Unit
+                    }
+                    screen = Screen.Result(machineId, persisted.toUi())
                 }
             } catch (e: CancellationException) {
                 post { screen = Screen.MachineDetail(machineId) }
@@ -182,10 +208,15 @@ class AppController(private val context: Context) {
                 val raw = ScanSession(context).run(SCAN_MS, isCancelled = { cancelRequested }) { p ->
                     post { lab = LabUi.Recording(p.elapsedMs, p.totalMs, p.imuSamples) }
                 }
-                val lines = LabAnalysis.summarise(raw)
+                // Save first: the recording is the point of a field trip, the summary is a bonus.
                 val folder = CaptureExporter.write(context, label, raw)
                 CaptureExporter.prune(context)
-                post { lab = LabUi.Done(lines, folder.absolutePath) }
+                val lines = LabAnalysis.summarise(raw)
+                val count = CaptureExporter.count(context)
+                post {
+                    recordingCount = count
+                    lab = LabUi.Done(lines, folder.absolutePath)
+                }
             } catch (e: CancellationException) {
                 post { lab = LabUi.Idle }
             } catch (e: Exception) {
@@ -195,6 +226,29 @@ class AppController(private val context: Context) {
                 scanRunning = false
             }
         }, "kaan-lab").start()
+    }
+
+    /** Deletes every raw recording the Lab screen saved. */
+    fun deleteRecordings() {
+        if (scanRunning) return
+        Thread({
+            val removed = try {
+                CaptureExporter.deleteAll(context)
+            } catch (e: Exception) {
+                Log.w(TAG, "could not delete recordings", e)
+                -1
+            }
+            val left = CaptureExporter.count(context)
+            post {
+                recordingCount = left
+                if (removed >= 0) lab = LabUi.Idle
+                notice = if (removed >= 0) {
+                    Ui.t(language, "Deleted $removed recording(s) from this phone.", "इस फ़ोन से $removed रिकॉर्डिंग हटाई गईं।")
+                } else {
+                    Ui.t(language, "Some recordings could not be deleted.", "कुछ रिकॉर्डिंग हटाई नहीं जा सकीं।")
+                }
+            }
+        }, "kaan-cleanup").start()
     }
 
     fun reportText(machineId: String): String? {
@@ -214,47 +268,32 @@ class AppController(private val context: Context) {
 
     /** Runs the check on the worker thread. The conversion is the same one the laptop tools use. */
     private fun analyse(machine: Machine, raw: RawCapture): CheckOutcome {
-        val stamp = CaptureExporter.timestamp()
-        val input = CaptureFiles.toRecordingInput(raw.toCaptureData(machine.name, stamp))
-        val outcome = CheckEngine.run(machine, input, System.currentTimeMillis())
-        // Raw data is kept on the phone so field recordings can be analysed and thresholds calibrated.
-        val tag = when (outcome) {
-            is CheckOutcome.BaselineAdded -> "baseline"
-            is CheckOutcome.Scored -> "check"
-            is CheckOutcome.Rejected -> "rejected"
-        }
-        // A failed export must not lose the check result, but it must not be silent either.
-        try {
-            CaptureExporter.write(context, "${machine.name}_$tag", raw, stamp)
-            CaptureExporter.prune(context)
-        } catch (e: IOException) {
-            Log.w(TAG, "could not save the raw recording", e)
-        }
-        return outcome
+        val input = CaptureFiles.toRecordingInput(raw.toCaptureData(machine.name, CaptureExporter.timestamp()))
+        return CheckEngine.run(machine, input, System.currentTimeMillis())
     }
 
-    /** Saves on the worker thread, so a full disk becomes a message instead of a crash on the main thread. */
-    private fun persist(outcome: CheckOutcome): ResultUi = try {
-        when (outcome) {
-            is CheckOutcome.BaselineAdded -> {
-                repository.save(outcome.machine)
-                ResultUi.BaselineSaved(outcome.have, outcome.need)
-            }
-            is CheckOutcome.Scored -> {
-                repository.save(outcome.machine)
-                ResultUi.Scored(outcome.record)
-            }
-            is CheckOutcome.Rejected -> ResultUi.Rejected(outcome.problems)
-        }
-    } catch (e: IOException) {
-        Log.w(TAG, "could not save the machine", e)
-        ResultUi.Failed("Could not save the result (is the phone storage full?). ${e.message.orEmpty()}")
+    private fun PersistResult.toUi(): ResultUi = when (this) {
+        is PersistResult.BaselineSaved -> ResultUi.BaselineSaved(have, need)
+        is PersistResult.Scored -> ResultUi.Scored(record)
+        is PersistResult.Rejected -> ResultUi.Rejected(problems)
+        is PersistResult.SaveFailed ->
+            ResultUi.Failed("Could not save the result (is the phone storage full?) $reason")
     }
 
-    private fun refresh() {
-        val loaded = repository.loadAll()
-        machines = loaded.machines
-        unreadableFiles = loaded.unreadableFiles
+    /** Puts [machine] into the list (new or updated) without re-reading every file. */
+    private fun replaceMachine(machine: Machine) {
+        val others = machines.filterNot { it.id == machine.id }
+        machines = (others + machine).sortedBy { it.createdAtEpochMs }
+    }
+
+    /** Runs a storage call on the main thread; a failure becomes a visible [notice], never a crash. */
+    private fun <T> guarded(en: String, hi: String, block: () -> T): T? = try {
+        block()
+    } catch (e: Exception) {
+        Log.w(TAG, en, e)
+        val reason = e.message ?: e.javaClass.simpleName
+        notice = Ui.t(language, "$en ($reason).", "$hi ($reason)।")
+        null
     }
 
     private fun readLanguage(): Language =

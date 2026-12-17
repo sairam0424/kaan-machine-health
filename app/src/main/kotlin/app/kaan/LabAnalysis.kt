@@ -24,11 +24,12 @@ object LabAnalysis {
         out += "Samples: ${imu.size}"
         if (imu.size < 200) return out + "Too few samples to analyse."
 
-        val t = DoubleArray(imu.size) { (imu.tNs[it] - imu.tNs[0]) / 1e9 }
-        val rate = Resampler.medianRateHz(t)
-        out += fmt("Delivered rate: %.0f Hz (requested %d us, sensor minimum %d us)",
-            rate, imu.requestedPeriodUs, imu.sensorMinDelayUs)
+        // The recording is already on disk when this runs, so a failure here must only shorten the summary.
         return try {
+            val t = DoubleArray(imu.size) { (imu.tNs[it] - imu.tNs[0]) / 1e9 }
+            val rate = Resampler.medianRateHz(t)
+            out += fmt("Delivered rate: %.0f Hz (requested %d us, sensor minimum %d us)",
+                rate, imu.requestedPeriodUs, imu.sensorMinDelayUs)
             val pipeline = VibrationPipeline.forNativeRate(rate)
             val r = pipeline.process(
                 t,
@@ -37,7 +38,7 @@ object LabAnalysis {
                 DoubleArray(imu.size) { imu.z[it].toDouble() },
             )
             out + describe("Vibration", r, "m/s2")
-        } catch (e: IllegalArgumentException) {
+        } catch (e: RuntimeException) {
             out + "Vibration not analysed: ${e.message}"
         }
     }
@@ -53,7 +54,7 @@ object LabAnalysis {
             val pcm = DoubleArray(audio.pcm.size) { audio.pcm[it] / 32768.0 }
             val r = AudioPipeline.forSampleRate(audio.sampleRateHz.toDouble()).process(pcm)
             out + describe("Sound", r, "FS")
-        } catch (e: IllegalArgumentException) {
+        } catch (e: RuntimeException) {
             out + "Sound not analysed: ${e.message}"
         }
     }
