@@ -44,7 +44,8 @@ class DriftResult(
     val maxAbsZ: Double,
     /**
      * One number for trend charts, in units of the CHANGED line: 1.0 means a CHANGED threshold
-     * has been reached (by band or by RMS), about 0.65 is the WATCH line. Larger always means worse.
+     * has been reached (by band or by RMS), about 0.65 is the WATCH line. Larger means further from
+     * this machine's own baseline. It is not a severity or a health measure.
      */
     val score: Double,
     /** Mean change in band level across all bands. */
@@ -91,8 +92,6 @@ class BaselineModel private constructor(
     }
 
     val sampleCount: Int get() = vectors.size
-
-    fun meanBandDb(): DoubleArray = meanDb.copyOf()
 
     /** Copies of the stored vectors, for persistence. */
     fun vectors(): List<DoubleArray> = vectors.map { it.copyOf() }
@@ -171,8 +170,9 @@ class BaselineModel private constructor(
         }
 
         /**
-         * The normal way to build a baseline in the app: every check must have passed the quality
-         * gate, so a noisy, quiet or unsteady recording cannot become "normal".
+         * Builds a baseline from analysed recordings, refusing any that failed the quality gate (so a
+         * noisy, quiet or unsteady recording cannot become "normal"). The app builds baselines through
+         * [app.kaan.domain.CheckEngine] and [fromVectors]; this is the direct route for tools and tests.
          */
         fun fromChecks(checks: List<ChannelResult>): BaselineModel {
             val bad = checks.indexOfFirst { !it.quality.ok }

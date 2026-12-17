@@ -1,10 +1,16 @@
 package app.kaan.dsp
 
-enum class InvalidReason { TOO_SHORT, NON_FINITE, BAD_TIMESTAMPS, RATE_MISMATCH }
+enum class InvalidReason {
+    TOO_SHORT, NON_FINITE, BAD_TIMESTAMPS, RATE_MISMATCH,
+
+    /** The phone's sensor or microphone is too slow for the analysis. Repeating the check cannot help. */
+    UNSUPPORTED_RATE,
+}
 
 /**
  * Thrown when a recording cannot be analysed at all (as opposed to being analysable but poor,
- * which is reported through [Quality]). The UI should catch this and ask the user to repeat the check.
+ * which is reported through [Quality]). [app.kaan.domain.CheckEngine] turns it into a typed problem
+ * for the UI.
  */
 class InvalidRecordingException(val reason: InvalidReason, message: String) : IllegalArgumentException(message)
 

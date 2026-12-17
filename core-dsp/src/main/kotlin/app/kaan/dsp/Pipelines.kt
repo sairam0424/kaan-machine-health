@@ -106,7 +106,8 @@ class VibrationPipeline(
         /** Snaps a measured rate to a canonical rate, so small wobble in the measurement never changes the plan. */
         fun canonicalFs(nativeRateHz: Double): Double {
             for (rate in CANONICAL_RATES_HZ) if (nativeRateHz >= rate * RATE_TOLERANCE) return rate
-            throw IllegalArgumentException(
+            throw InvalidRecordingException(
+                InvalidReason.UNSUPPORTED_RATE,
                 "accelerometer delivers only $nativeRateHz Hz; at least ${CANONICAL_RATES_HZ.last() * RATE_TOLERANCE} Hz is needed",
             )
         }
@@ -123,15 +124,20 @@ class VibrationPipeline(
     }
 }
 
-/** Airborne sound from the microphone. Input is PCM normalised to [-1, 1]. */
+/**
+ * Airborne sound from the microphone. Input is PCM normalised to [-1, 1]. Like the vibration
+ * channel, the first and last [trimSeconds] are dropped: the start holds the phone's own haptic
+ * buzz and the sound of the phone being placed, which are not the machine.
+ */
 class AudioPipeline(
     val fs: Double,
     val plan: BandPlan,
     val segmentLength: Int,
     private val thresholds: QualityThresholds = DEFAULT_THRESHOLDS,
+    private val trimSeconds: Double = 0.5,
 ) {
     /** Identifies the analysis settings. Profiles are only comparable when this matches. */
-    val analysisKey: String = "aud-seg$segmentLength"
+    val analysisKey: String = "aud-fs${fs.toInt()}-seg$segmentLength-trim$trimSeconds"
 
     fun process(pcm: DoubleArray): ChannelResult {
         Validate.finite("audio", pcm)
@@ -140,15 +146,22 @@ class AudioPipeline(
                 InvalidReason.TOO_SHORT, "only ${pcm.size / fs} s of audio; need at least 2 s",
             )
         }
-        val mean = pcm.average()
-        val centred = DoubleArray(pcm.size) { pcm[it] - mean }
+        val trim = (trimSeconds * fs).toInt()
+        val kept = pcm.copyOfRange(trim, pcm.size - trim)
+        if (kept.size < segmentLength) {
+            throw InvalidRecordingException(
+                InvalidReason.TOO_SHORT, "need at least ${(segmentLength / fs) + 2 * trimSeconds} s of audio",
+            )
+        }
+        val mean = kept.average()
+        val centred = DoubleArray(kept.size) { kept[it] - mean }
         val spectrum = Welch.psd(centred, fs, segmentLength)
-        val seconds = pcm.size / fs
+        val seconds = kept.size / fs
         val quality = QualityGate.assess(
             durationSeconds = seconds,
             rms = SignalStats.rms(centred),
             windowRms = SignalStats.windowRms(centred, fs.toInt()),
-            clipFraction = SignalStats.clipFraction(pcm),
+            clipFraction = SignalStats.clipFraction(kept),
             thresholds = thresholds,
         )
         return ChannelResult(SpectralProfile.from(spectrum, plan, analysisKey), quality, seconds)
@@ -158,8 +171,14 @@ class AudioPipeline(
         /** Placeholder gate (RMS relative to full scale); calibrate on idle-phone and real-machine recordings. */
         val DEFAULT_THRESHOLDS = QualityThresholds(minSeconds = 8.0, minRms = 0.002)
 
+        private const val MIN_AUDIO_RATE_HZ = 32000.0
+
         fun forSampleRate(sampleRateHz: Double): AudioPipeline {
-            require(sampleRateHz >= 32000.0) { "microphone rate $sampleRateHz Hz is too low" }
+            if (sampleRateHz < MIN_AUDIO_RATE_HZ) {
+                throw InvalidRecordingException(
+                    InvalidReason.UNSUPPORTED_RATE, "microphone rate $sampleRateHz Hz is too low",
+                )
+            }
             val top = minOf(16000.0, 0.4 * sampleRateHz)
             return AudioPipeline(sampleRateHz, BandPlan.logSpaced(60.0, top, 16), 8192)
         }
