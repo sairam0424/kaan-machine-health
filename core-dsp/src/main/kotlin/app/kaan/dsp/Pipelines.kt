@@ -1,0 +1,167 @@
+package app.kaan.dsp
+
+import kotlin.math.max
+import kotlin.math.sqrt
+
+class ChannelResult(
+    val profile: SpectralProfile,
+    val quality: Quality,
+    val analysedSeconds: Double,
+)
+
+/**
+ * Contact vibration from the three accelerometer axes. Each axis is resampled, de-meaned,
+ * high-passed to remove gravity and hand tilt, and turned into a PSD. The three PSDs are summed,
+ * which makes the result independent of how the phone's frame is rotated against the machine
+ * (it does not remove the effect of pressing in a different place or with a different force).
+ *
+ * Throws [InvalidRecordingException] for data that cannot be analysed (NaN, bad timestamps,
+ * too short, rate too low). Data that can be analysed but is poor is reported in [ChannelResult.quality].
+ */
+class VibrationPipeline(
+    val fs: Double,
+    val plan: BandPlan,
+    val segmentLength: Int,
+    private val highPassHz: Double = 2.0,
+    private val trimSeconds: Double = 0.5,
+    private val thresholds: QualityThresholds = DEFAULT_THRESHOLDS,
+) {
+    /** Identifies the analysis settings. Profiles are only comparable when this matches. */
+    val analysisKey: String = "vib-fs${fs.toInt()}-seg$segmentLength-hp$highPassHz"
+
+    fun process(tSeconds: DoubleArray, x: DoubleArray, y: DoubleArray, z: DoubleArray): ChannelResult {
+        require(tSeconds.size == x.size && x.size == y.size && y.size == z.size) {
+            "timestamps and the three axes must have the same length"
+        }
+        Validate.finite("x", x)
+        Validate.finite("y", y)
+        Validate.finite("z", z)
+        Validate.timestamps(tSeconds)
+
+        val nativeRate = Resampler.medianRateHz(tSeconds)
+        if (nativeRate < fs * MIN_RATE_FRACTION) {
+            throw InvalidRecordingException(
+                InvalidReason.RATE_MISMATCH,
+                "the accelerometer delivered $nativeRate Hz but this analysis needs about $fs Hz",
+            )
+        }
+
+        val trim = (trimSeconds * fs).toInt()
+        val axes = listOf(x, y, z).map { raw ->
+            val uniform = toAnalysisRate(tSeconds, raw, nativeRate)
+            val mean = uniform.average()
+            for (i in uniform.indices) uniform[i] -= mean
+            val filtered = Filters.highPassZeroPhase(uniform, fs, highPassHz)
+            if (filtered.size - 2 * trim < segmentLength) {
+                throw InvalidRecordingException(
+                    InvalidReason.TOO_SHORT,
+                    "need at least ${(segmentLength / fs) + 2 * trimSeconds} s of data",
+                )
+            }
+            filtered.copyOfRange(trim, filtered.size - trim)
+        }
+
+        val spectra = axes.map { Welch.psd(it, fs, segmentLength) }
+        val summed = DoubleArray(spectra[0].psd.size) { k -> spectra.sumOf { it.psd[k] } }
+        val spectrum = Spectrum(spectra[0].freqHz, summed)
+
+        val n = axes[0].size
+        val magnitude = DoubleArray(n) { i -> sqrt(axes.sumOf { it[i] * it[i] }) }
+        val seconds = n / fs
+        val quality = QualityGate.assess(
+            durationSeconds = seconds,
+            rms = SignalStats.rms(magnitude),
+            windowRms = SignalStats.windowRms(magnitude, fs.toInt()),
+            clipFraction = 0.0,
+            thresholds = thresholds,
+        )
+        return ChannelResult(SpectralProfile.from(spectrum, plan, analysisKey), quality, seconds)
+    }
+
+    /**
+     * Brings one axis to the analysis rate. When the phone delivers much more than needed, the
+     * signal is low-passed first so content above the new Nyquist frequency cannot fold into the bands.
+     */
+    private fun toAnalysisRate(t: DoubleArray, raw: DoubleArray, nativeRate: Double): DoubleArray {
+        if (nativeRate <= fs * ANTI_ALIAS_ABOVE) return Resampler.toUniform(t, raw, fs)
+        val atNative = Resampler.toUniform(t, raw, nativeRate)
+        val mean = atNative.average()
+        for (i in atNative.indices) atNative[i] -= mean
+        val limited = Filters.lowPassZeroPhase(atNative, nativeRate, ANTI_ALIAS_CUTOFF * fs)
+        return Resampler.resampleUniform(limited, nativeRate, fs)
+    }
+
+    companion object {
+        /** Analysis rates a pipeline can be built for. The same phone must always map to the same one. */
+        val CANONICAL_RATES_HZ = doubleArrayOf(400.0, 200.0, 100.0)
+
+        private const val RATE_TOLERANCE = 0.95
+        private const val MIN_RATE_FRACTION = 0.9
+        private const val ANTI_ALIAS_ABOVE = 1.1
+        private const val ANTI_ALIAS_CUTOFF = 0.45
+
+        /** Placeholder gate (RMS in m/s^2 after high-pass); calibrate on idle-phone and real-machine recordings. */
+        val DEFAULT_THRESHOLDS = QualityThresholds(minSeconds = 8.0, minRms = 0.003)
+
+        /** Snaps a measured rate to a canonical rate, so small wobble in the measurement never changes the plan. */
+        fun canonicalFs(nativeRateHz: Double): Double {
+            for (rate in CANONICAL_RATES_HZ) if (nativeRateHz >= rate * RATE_TOLERANCE) return rate
+            throw IllegalArgumentException(
+                "accelerometer delivers only $nativeRateHz Hz; at least ${CANONICAL_RATES_HZ.last() * RATE_TOLERANCE} Hz is needed",
+            )
+        }
+
+        /**
+         * Builds a pipeline for the rate the phone delivers. Store [analysisKey] and [plan] with a
+         * baseline and rebuild the same settings for every later check of that machine.
+         */
+        fun forNativeRate(nativeRateHz: Double): VibrationPipeline {
+            val fs = canonicalFs(nativeRateHz)
+            val segment = Fft.floorPowerOfTwo((fs * 2.56).toInt())
+            return VibrationPipeline(fs, BandPlan.logSpaced(3.0, 0.4 * fs, 12), segment)
+        }
+    }
+}
+
+/** Airborne sound from the microphone. Input is PCM normalised to [-1, 1]. */
+class AudioPipeline(
+    val fs: Double,
+    val plan: BandPlan,
+    val segmentLength: Int,
+    private val thresholds: QualityThresholds = DEFAULT_THRESHOLDS,
+) {
+    /** Identifies the analysis settings. Profiles are only comparable when this matches. */
+    val analysisKey: String = "aud-seg$segmentLength"
+
+    fun process(pcm: DoubleArray): ChannelResult {
+        Validate.finite("audio", pcm)
+        if (pcm.size < max(2.0 * fs, segmentLength.toDouble())) {
+            throw InvalidRecordingException(
+                InvalidReason.TOO_SHORT, "only ${pcm.size / fs} s of audio; need at least 2 s",
+            )
+        }
+        val mean = pcm.average()
+        val centred = DoubleArray(pcm.size) { pcm[it] - mean }
+        val spectrum = Welch.psd(centred, fs, segmentLength)
+        val seconds = pcm.size / fs
+        val quality = QualityGate.assess(
+            durationSeconds = seconds,
+            rms = SignalStats.rms(centred),
+            windowRms = SignalStats.windowRms(centred, fs.toInt()),
+            clipFraction = SignalStats.clipFraction(pcm),
+            thresholds = thresholds,
+        )
+        return ChannelResult(SpectralProfile.from(spectrum, plan, analysisKey), quality, seconds)
+    }
+
+    companion object {
+        /** Placeholder gate (RMS relative to full scale); calibrate on idle-phone and real-machine recordings. */
+        val DEFAULT_THRESHOLDS = QualityThresholds(minSeconds = 8.0, minRms = 0.002)
+
+        fun forSampleRate(sampleRateHz: Double): AudioPipeline {
+            require(sampleRateHz >= 32000.0) { "microphone rate $sampleRateHz Hz is too low" }
+            val top = minOf(16000.0, 0.4 * sampleRateHz)
+            return AudioPipeline(sampleRateHz, BandPlan.logSpaced(60.0, top, 16), 8192)
+        }
+    }
+}

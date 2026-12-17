@@ -1,0 +1,83 @@
+package app.kaan.dsp
+
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+enum class QualityIssue { TOO_SHORT, TOO_QUIET, UNSTEADY, CLIPPING }
+
+data class Quality(val issues: List<QualityIssue>) {
+    val ok: Boolean get() = issues.isEmpty()
+}
+
+/**
+ * Gate values. The defaults are starting points; they must be calibrated on real machines
+ * (the minimum RMS in particular depends on the phone's sensor noise and microphone gain).
+ */
+data class QualityThresholds(
+    val minSeconds: Double,
+    val minRms: Double,
+    val maxRmsVariation: Double = 0.5,
+    val maxClipFraction: Double = 0.001,
+)
+
+object SignalStats {
+    fun rms(x: DoubleArray): Double {
+        if (x.isEmpty()) return 0.0
+        var sum = 0.0
+        for (v in x) sum += v * v
+        return sqrt(sum / x.size)
+    }
+
+    /** RMS of consecutive non-overlapping windows; a trailing partial window is ignored. */
+    fun windowRms(x: DoubleArray, windowSamples: Int): DoubleArray {
+        require(windowSamples >= 1) { "window must be at least one sample" }
+        val windows = x.size / windowSamples
+        return DoubleArray(windows) { w ->
+            var sum = 0.0
+            val start = w * windowSamples
+            for (i in start until start + windowSamples) sum += x[i] * x[i]
+            sqrt(sum / windowSamples)
+        }
+    }
+
+    /** Standard deviation divided by mean; 0 when there are fewer than two values. */
+    fun coefficientOfVariation(values: DoubleArray): Double {
+        if (values.size < 2) return 0.0
+        val mean = values.average()
+        if (mean <= 0.0) return Double.POSITIVE_INFINITY
+        var sq = 0.0
+        for (v in values) sq += (v - mean) * (v - mean)
+        return sqrt(sq / (values.size - 1)) / mean
+    }
+
+    /** Fraction of samples whose magnitude reaches [limit] (for audio normalised to [-1, 1]). */
+    fun clipFraction(x: DoubleArray, limit: Double = 0.99): Double {
+        if (x.isEmpty()) return 0.0
+        var clipped = 0
+        for (v in x) if (abs(v) >= limit) clipped++
+        return clipped.toDouble() / x.size
+    }
+}
+
+object QualityGate {
+    fun assess(
+        durationSeconds: Double,
+        rms: Double,
+        windowRms: DoubleArray,
+        clipFraction: Double,
+        thresholds: QualityThresholds,
+    ): Quality {
+        val issues = ArrayList<QualityIssue>()
+        if (durationSeconds < thresholds.minSeconds) issues.add(QualityIssue.TOO_SHORT)
+        if (rms < thresholds.minRms) issues.add(QualityIssue.TOO_QUIET)
+        // Steadiness only means something when there is a signal: the variation of a near-zero
+        // signal is meaningless and would blame the user's hand for a machine that is simply off.
+        if (rms >= thresholds.minRms &&
+            SignalStats.coefficientOfVariation(windowRms) > thresholds.maxRmsVariation
+        ) {
+            issues.add(QualityIssue.UNSTEADY)
+        }
+        if (clipFraction > thresholds.maxClipFraction) issues.add(QualityIssue.CLIPPING)
+        return Quality(issues)
+    }
+}
