@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.kaan.AppController
 import app.kaan.Screen
+import app.kaan.domain.CheckEngine
 import app.kaan.domain.Language
 import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
@@ -67,8 +68,8 @@ fun MachineListScreen(c: AppController) {
         if (c.machines.isEmpty()) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    Ui.t(lang, "No machines yet. Add the first one, then record 3 healthy checks to teach Kaan its normal.",
-                        "अभी कोई मशीन नहीं। पहली मशीन जोड़ें, फिर Kaan को उसकी सामान्य स्थिति सिखाने के लिए 3 सही जाँचें करें।"),
+                    Ui.t(lang, "No machines yet. Add the first one, then record ${CheckEngine.BASELINE_CHECKS} healthy checks to teach Kaan its normal.",
+                        "अभी कोई मशीन नहीं। पहली मशीन जोड़ें, फिर Kaan को उसकी सामान्य स्थिति सिखाने के लिए ${CheckEngine.BASELINE_CHECKS} सही जाँचें करें।"),
                     modifier = Modifier.padding(16.dp),
                 )
             }
@@ -90,7 +91,8 @@ fun MachineListScreen(c: AppController) {
         AddMachineDialog(lang, onDismiss = { adding = false }) { name, kind ->
             val m = c.addMachine(name, kind)
             adding = false
-            c.open(Screen.MachineDetail(m.id))
+            // When the machine could not be saved the user is told why (see AppController.notice).
+            if (m != null) c.open(Screen.MachineDetail(m.id))
         }
     }
 }
@@ -104,8 +106,8 @@ private fun MachineCard(machine: Machine, lang: Language, onClick: () -> Unit) {
             val last = machine.checks.lastOrNull()
             when {
                 !machine.baselineComplete -> Text(
-                    Ui.t(lang, "Learning its normal: ${machine.baselineChecks} of 3 checks",
-                        "सामान्य स्थिति सीख रहा है: 3 में से ${machine.baselineChecks} जाँच"),
+                    Ui.t(lang, "Learning its normal: ${machine.baselineChecks} of ${CheckEngine.BASELINE_CHECKS} checks",
+                        "सामान्य स्थिति सीख रहा है: ${CheckEngine.BASELINE_CHECKS} में से ${machine.baselineChecks} जाँच"),
                 )
                 last == null -> Text(Ui.t(lang, "Ready for the first check", "पहली जाँच के लिए तैयार"))
                 else -> StatusBadge(last.status, lang)

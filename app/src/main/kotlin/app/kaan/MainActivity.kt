@@ -7,8 +7,11 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
@@ -69,5 +72,14 @@ fun KaanRoot(c: AppController) {
         is Screen.Checking -> CheckingScreen(c, s.id, s.phase)
         is Screen.Result -> ResultScreen(c, s.id, s.result)
         Screen.Lab -> LabScreen(c)
+    }
+
+    // A failed save or delete must be seen, whichever screen the user is on.
+    c.notice?.let { message ->
+        AlertDialog(
+            onDismissRequest = c::dismissNotice,
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = c::dismissNotice) { Text("OK") } },
+        )
     }
 }

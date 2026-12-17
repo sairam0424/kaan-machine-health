@@ -50,17 +50,23 @@ class AudioRecorder(private val context: Context) {
         )
         if (minBytes <= 0) return false
 
-        val rec = AudioRecord.Builder()
-            .setAudioSource(source)
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(requestedSampleRateHz)
-                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                    .build(),
-            )
-            .setBufferSizeInBytes(maxOf(minBytes * 4, requestedSampleRateHz * 2))
-            .build()
+        val rec = try {
+            AudioRecord.Builder()
+                .setAudioSource(source)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(requestedSampleRateHz)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                        .build(),
+                )
+                .setBufferSizeInBytes(maxOf(minBytes * 4, requestedSampleRateHz * 2))
+                .build()
+        } catch (e: UnsupportedOperationException) {
+            return false
+        } catch (e: IllegalArgumentException) {
+            return false
+        }
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             rec.release()
             return false
@@ -68,7 +74,12 @@ class AudioRecorder(private val context: Context) {
 
         synchronized(lock) { count = 0 }
         failed = false
-        rec.startRecording()
+        try {
+            rec.startRecording()
+        } catch (e: IllegalStateException) {
+            rec.release()
+            return false
+        }
         // startRecording() does not throw when another app holds the microphone: check the state.
         if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
             rec.release()

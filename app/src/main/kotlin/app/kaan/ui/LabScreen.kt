@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,7 @@ fun LabScreen(c: AppController) {
     val context = LocalContext.current
     var label by remember { mutableStateOf("") }
     var permissionDenied by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val state = c.lab
     val recording = state is LabUi.Recording
 
@@ -62,6 +64,12 @@ fun LabScreen(c: AppController) {
             "Hold the phone flat against the machine housing, keep it steady, and record 30 seconds. " +
                 "The raw data is saved so it can be analysed on a laptop. The screen stays on while recording.",
             style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            "Privacy: this keeps a raw recording of the microphone (it can contain speech) and the " +
+                "accelerometer on this phone. Nothing is uploaded, but on older Android versions other apps " +
+                "may be able to read the folder. Copy what you need, then delete the recordings.",
+            style = MaterialTheme.typography.bodySmall,
         )
         OutlinedTextField(
             value = label,
@@ -102,5 +110,26 @@ fun LabScreen(c: AppController) {
             }
             is LabUi.Failed -> Text("Failed: ${state.message}", color = MaterialTheme.colorScheme.error)
         }
+
+        if (c.recordingCount > 0) {
+            Text("${c.recordingCount} recording(s) saved on this phone.", style = MaterialTheme.typography.bodyMedium)
+            TextButton(enabled = !recording, onClick = { confirmDelete = true }) {
+                Text("Delete all recordings", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete all recordings?") },
+            text = { Text("This removes every raw recording saved by Lab from this phone. Machines and their history are not affected.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; c.deleteRecordings() }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
     }
 }

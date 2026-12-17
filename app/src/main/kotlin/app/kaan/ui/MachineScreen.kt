@@ -35,6 +35,9 @@ import app.kaan.Screen
 import app.kaan.domain.CheckEngine
 import app.kaan.domain.Explainer
 
+/** The history list is drawn in a plain column, so it shows only the newest rows. */
+private const val HISTORY_ROWS = 30
+
 @Composable
 fun MachineScreen(c: AppController, machineId: String) {
     val machine = c.machine(machineId)
@@ -115,7 +118,7 @@ fun MachineScreen(c: AppController, machineId: String) {
             }
             HorizontalDivider()
             Text(Ui.t(lang, "History", "इतिहास"), style = MaterialTheme.typography.titleMedium)
-            machine.checks.reversed().forEach { r ->
+            machine.checks.takeLast(HISTORY_ROWS).reversed().forEach { r ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -124,6 +127,13 @@ fun MachineScreen(c: AppController, machineId: String) {
                     Text(Ui.dateTime(r.atEpochMs), style = MaterialTheme.typography.bodySmall)
                     Text(Explainer.statusLabel(r.status, lang), color = Ui.statusColor(r.status))
                 }
+            }
+            if (machine.checks.size > HISTORY_ROWS) {
+                Text(
+                    Ui.t(lang, "Showing the latest $HISTORY_ROWS of ${machine.checks.size} checks.",
+                        "${machine.checks.size} में से नवीनतम $HISTORY_ROWS जाँचें दिख रही हैं।"),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
 
@@ -143,8 +153,8 @@ fun MachineScreen(c: AppController, machineId: String) {
             onDismissRequest = { confirmRelearn = false },
             title = { Text(Ui.t(lang, "Learn normal again?", "सामान्य स्थिति फिर से सिखाएँ?")) },
             text = {
-                Text(Ui.t(lang, "Use this after a repair or if the first checks were taken in a different state. The history is kept; Kaan will ask for 3 new healthy checks.",
-                    "मरम्मत के बाद या पहली जाँचें किसी और स्थिति में ली गई हों तो यह करें। इतिहास बना रहेगा; Kaan 3 नई सही जाँचें माँगेगा।"))
+                Text(Ui.t(lang, "Use this after a repair or if the first checks were taken in a different state. The history is kept; Kaan will ask for ${CheckEngine.BASELINE_CHECKS} new healthy checks.",
+                    "मरम्मत के बाद या पहली जाँचें किसी और स्थिति में ली गई हों तो यह करें। इतिहास बना रहेगा; Kaan ${CheckEngine.BASELINE_CHECKS} नई सही जाँचें माँगेगा।"))
             },
             confirmButton = {
                 TextButton(onClick = { confirmRelearn = false; c.resetBaseline(machineId) }) {

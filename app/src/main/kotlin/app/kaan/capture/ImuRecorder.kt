@@ -45,8 +45,10 @@ class ImuRecorder(private val sensorManager: SensorManager) : SensorEventListene
         synchronized(lock) { count = 0 }
         requestedUs = requestedPeriodUs
         val t = HandlerThread("kaan-imu").also { it.start() }
-        thread = t
-        return sensorManager.registerListener(this, s, requestedPeriodUs, Handler(t.looper))
+        val registered = sensorManager.registerListener(this, s, requestedPeriodUs, Handler(t.looper))
+        // A failed registration must not leave a looper thread behind for every attempt.
+        if (registered) thread = t else t.quitSafely()
+        return registered
     }
 
     fun stop(): ImuCapture {

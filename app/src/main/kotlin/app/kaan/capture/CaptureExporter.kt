@@ -34,9 +34,12 @@ fun RawCapture.toCaptureData(label: String, stamp: String): CaptureData = Captur
 )
 
 /**
- * Writes a raw capture to the app's external files folder so it can be pulled with adb and
- * analysed on a laptop with the same code (see the :tools module):
+ * Writes a raw capture (accelerometer and microphone) to the app's external files folder so it can
+ * be copied off the phone and analysed on a laptop with the same code (see the :tools module):
  *   adb pull /sdcard/Android/data/app.kaan/files/captures
+ * Only the Lab screen uses this, because the user asked for a raw recording there. The microphone
+ * data is sensitive and this folder is not private on every Android version, so ordinary checks
+ * never write here and the Lab screen can delete everything in it.
  */
 object CaptureExporter {
     /** About 3.5 MB per 30-second capture, so 80 captures is under 300 MB. */
@@ -55,6 +58,16 @@ object CaptureExporter {
     fun prune(context: Context, keep: Int = KEEP_NEWEST) {
         val folders = capturesDir(context).listFiles { f -> f.isDirectory }?.sortedBy { it.name }.orEmpty()
         folders.take((folders.size - keep).coerceAtLeast(0)).forEach { it.deleteRecursively() }
+    }
+
+    /** Number of saved recordings, so the Lab screen can say what is on the phone. */
+    fun count(context: Context): Int = capturesDir(context).listFiles { f -> f.isDirectory }?.size ?: 0
+
+    /** Deletes every saved recording and returns how many were removed. */
+    fun deleteAll(context: Context): Int {
+        val folders = capturesDir(context).listFiles { f -> f.isDirectory }.orEmpty()
+        folders.forEach { it.deleteRecursively() }
+        return folders.size
     }
 
     private fun capturesDir(context: Context): File = File(context.getExternalFilesDir(null), "captures")

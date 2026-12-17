@@ -20,6 +20,7 @@ import app.kaan.CheckPhase
 import app.kaan.ResultUi
 import app.kaan.Screen
 import app.kaan.domain.Explainer
+import app.kaan.domain.ProblemCode
 
 @Composable
 fun CheckingScreen(c: AppController, machineId: String, phase: CheckPhase) {
@@ -100,7 +101,7 @@ fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
                 // Say which channel had the problem: the advice for the sound is not the advice for the vibration.
                 result.problems.distinctBy { it.code to it.channel }.forEach { p ->
                     val prefix = p.channel?.let { Explainer.channelName(it, lang) + ": " }.orEmpty()
-                    Text(prefix + Explainer.problemText(p.code, lang), style = MaterialTheme.typography.bodyLarge)
+                    Text(prefix + Explainer.problemText(p.code, lang, p.channel), style = MaterialTheme.typography.bodyLarge)
                 }
                 Text(Ui.t(lang, "Nothing was saved. Try again.", "कुछ भी सहेजा नहीं गया। फिर से कोशिश करें।"))
             }
@@ -111,7 +112,10 @@ fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
             }
         }
 
-        if (result is ResultUi.Rejected || result is ResultUi.Failed) {
+        // Repeating the check cannot fix a phone whose sensors are too slow, so do not offer it.
+        val retryHelps = result is ResultUi.Failed ||
+            (result is ResultUi.Rejected && result.problems.none { it.code == ProblemCode.UNSUPPORTED_DEVICE })
+        if (retryHelps) {
             Button(modifier = Modifier.fillMaxWidth(), onClick = { c.startCheck(machineId) }) {
                 Text(Ui.t(lang, "Try again", "फिर से कोशिश करें"))
             }
