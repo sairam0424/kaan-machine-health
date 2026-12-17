@@ -21,3 +21,5 @@ include(":core-dsp")
 include(":domain")
 // Laptop tools that analyse the raw recordings the phone saves (field results, threshold calibration).
 include(":tools")
+// The Android app.
+include(":app")

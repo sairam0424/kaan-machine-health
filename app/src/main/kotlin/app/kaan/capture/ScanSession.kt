@@ -1,0 +1,70 @@
+package app.kaan.capture
+
+import android.content.Context
+import android.hardware.SensorManager
+import android.os.SystemClock
+import java.util.concurrent.CancellationException
+
+class RawCapture(
+    val imu: ImuCapture,
+    val audio: AudioCapture,
+    val durationMs: Long,
+)
+
+class ScanProgress(
+    val elapsedMs: Long,
+    val totalMs: Long,
+    val imuSamples: Int,
+)
+
+/** Runs the accelerometer and the microphone together for a fixed time. Blocking: call off the UI thread. */
+class ScanSession(private val context: Context) {
+
+    /**
+     * @param isCancelled polled every 200 ms; when it returns true the recording stops and
+     *   a [CancellationException] is thrown after the sensors are released.
+     */
+    fun run(
+        durationMs: Long,
+        isCancelled: () -> Boolean = { false },
+        onProgress: (ScanProgress) -> Unit,
+    ): RawCapture {
+        val sensors = context.getSystemService(SensorManager::class.java)
+        val imu = ImuRecorder(sensors)
+        val audio = AudioRecorder(context)
+
+        check(imu.available) { "This phone has no accelerometer." }
+        check(audio.start()) { "Could not start the microphone. Is another app using it?" }
+        if (!imu.start()) {
+            audio.stop()
+            error("Could not start the accelerometer.")
+        }
+
+        val startedAt = SystemClock.elapsedRealtime()
+        var audioCapture: AudioCapture? = null
+        var imuCapture: ImuCapture? = null
+        var cancelled = false
+        try {
+            while (true) {
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                onProgress(ScanProgress(elapsed, durationMs, imu.sampleCount))
+                if (isCancelled()) {
+                    cancelled = true
+                    break
+                }
+                if (elapsed >= durationMs) break
+                Thread.sleep(200)
+            }
+        } finally {
+            // Release both sensors even if stopping one of them throws.
+            try {
+                audioCapture = audio.stop()
+            } finally {
+                imuCapture = imu.stop()
+            }
+        }
+        if (cancelled) throw CancellationException("recording cancelled")
+        check(!audioCapture!!.failed) { "The microphone stopped during the recording. Try again." }
+        return RawCapture(imuCapture!!, audioCapture, SystemClock.elapsedRealtime() - startedAt)
+    }
+}
