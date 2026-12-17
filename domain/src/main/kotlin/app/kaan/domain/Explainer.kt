@@ -1,0 +1,173 @@
+package app.kaan.domain
+
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+enum class Language { EN, HI }
+
+class Explanation(
+    val headline: String,
+    val lines: List<String>,
+    val footer: String,
+)
+
+/**
+ * Plain-language text for a check, in English and Hindi. It describes what changed (which
+ * channel, which frequency range, how many dB) and offers generic things to check first. It never
+ * names a fault: the pointers are where to look, not a diagnosis.
+ *
+ * The Hindi text should be read by a native speaker before it is shown to users.
+ */
+object Explainer {
+
+    fun statusLabel(status: CheckStatus, lang: Language): String = when (lang) {
+        Language.EN -> when (status) {
+            CheckStatus.NORMAL -> "Normal for this machine"
+            CheckStatus.WATCH -> "A little different from normal"
+            CheckStatus.CHANGED -> "Clearly different from normal"
+            CheckStatus.SIGNAL_LOST -> "No machine signal found"
+        }
+        Language.HI -> when (status) {
+            CheckStatus.NORMAL -> "इस मशीन के लिए सामान्य"
+            CheckStatus.WATCH -> "सामान्य से थोड़ा अलग"
+            CheckStatus.CHANGED -> "सामान्य से साफ़ अलग"
+            CheckStatus.SIGNAL_LOST -> "मशीन का सिग्नल नहीं मिला"
+        }
+    }
+
+    fun explain(record: CheckRecord, lang: Language): Explanation {
+        val lines = ArrayList<String>()
+        when (record.status) {
+            CheckStatus.NORMAL -> lines += t(lang, "Sound and vibration are close to what this machine normally shows.",
+                "आवाज़ और कंपन वैसे ही हैं जैसे यह मशीन आम तौर पर दिखाती है।")
+            CheckStatus.SIGNAL_LOST -> lines += t(lang,
+                "Is the machine running, and is the phone pressed flat on it? Try again.",
+                "क्या मशीन चल रही है और फ़ोन उस पर सपाट दबा है? फिर से जाँचें।")
+            else -> {
+                record.notes.forEach { lines += changeLine(it, lang) }
+                // Where to look first follows the strongest change only, and only when it is an increase.
+                record.notes.firstOrNull()?.takeIf { it.deltaDb > 0.0 }?.let { lines += pointer(it, lang) }
+                if (record.notes.isNotEmpty() && record.notes.all { it.channel == Channel.SOUND }) {
+                    lines += t(lang,
+                        "Only the microphone noticed a change, and it hears the whole room. Check for other noise nearby, then repeat the check.",
+                        "सिर्फ़ माइक्रोफ़ोन ने बदलाव पकड़ा है, और वह पूरे कमरे की आवाज़ सुनता है। आस-पास की दूसरी आवाज़ें देखें और जाँच दोबारा करें।")
+                }
+                if (record.notes.isNotEmpty() && record.notes.all { it.deltaDb < 0.0 }) {
+                    lines += t(lang,
+                        "Lower than normal: the machine may be running slower, without load, or be switched off.",
+                        "सामान्य से कम: मशीन धीमी चल रही हो, बिना लोड के हो या बंद हो सकती है।")
+                }
+                if (record.flatChange) {
+                    lines += t(lang,
+                        "All frequencies moved together. Pressing the phone differently can do this, so repeat the check holding the phone the same way.",
+                        "सभी आवृत्तियाँ साथ बदलीं। फ़ोन को अलग तरह से दबाने से भी ऐसा हो सकता है, इसलिए फ़ोन को पहले जैसा पकड़कर दोबारा जाँचें।")
+                }
+            }
+        }
+        return Explanation(statusLabel(record.status, lang), lines, footer(lang))
+    }
+
+    fun problemText(code: ProblemCode, lang: Language): String = when (code) {
+        ProblemCode.TOO_SHORT -> t(lang,
+            "The recording was too short. Keep the phone on the machine for the full time.",
+            "रिकॉर्डिंग बहुत छोटी थी। पूरे समय फ़ोन को मशीन पर रखें।")
+        ProblemCode.TOO_QUIET -> t(lang,
+            "No machine signal was found. Is the machine running, and is the phone pressed on it?",
+            "मशीन का सिग्नल नहीं मिला। क्या मशीन चल रही है और फ़ोन उस पर दबा है?")
+        ProblemCode.UNSTEADY -> t(lang,
+            "The phone moved too much. Press it flat and hold it steady.",
+            "फ़ोन बहुत हिला। उसे सपाट दबाकर स्थिर पकड़ें।")
+        ProblemCode.CLIPPING -> t(lang,
+            "The sound was too loud and distorted. Keep the phone a little away from the loudest part and try again.",
+            "आवाज़ बहुत तेज़ थी और बिगड़ गई। फ़ोन को सबसे तेज़ हिस्से से थोड़ा दूर रखकर फिर कोशिश करें।")
+        ProblemCode.INVALID_DATA -> t(lang,
+            "The phone returned unusable data. Try again.",
+            "फ़ोन से इस्तेमाल लायक डेटा नहीं आया। फिर से कोशिश करें।")
+        ProblemCode.RATE_MISMATCH -> t(lang,
+            "The sensor ran at a different speed than when this machine's baseline was recorded. Try again.",
+            "सेंसर की गति मशीन की बेसलाइन रिकॉर्ड करते समय से अलग थी। फिर से कोशिश करें।")
+        ProblemCode.INCONSISTENT_BASELINE -> t(lang,
+            "This check is very different from the earlier healthy checks. Press the phone in the same spot with the machine running normally and try again. If the machine really changed, use \"Learn normal again\".",
+            "यह जाँच पहले की सही जाँचों से बहुत अलग है। मशीन के सामान्य चलते समय फ़ोन को उसी जगह दबाकर फिर कोशिश करें। अगर मशीन सच में बदल गई है तो \"सामान्य स्थिति फिर से सिखाएँ\" चुनें।")
+    }
+
+    /** Lines for a one-page health record: the machine, today's result, recent history. */
+    fun reportLines(machine: Machine, record: CheckRecord?, lang: Language, zone: ZoneId): List<String> {
+        val formatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH).withZone(zone)
+        val lines = ArrayList<String>()
+        lines += t(lang, "Machine health record: ${machine.name}", "मशीन स्वास्थ्य रिकॉर्ड: ${machine.name}")
+        machine.nameplate?.let { np ->
+            val parts = listOfNotNull(np.make, np.power, np.rpm?.let { "$it rpm" })
+            if (parts.isNotEmpty()) lines += parts.joinToString(", ")
+        }
+        if (record != null) {
+            val e = explain(record, lang)
+            lines += formatter.format(Instant.ofEpochMilli(record.atEpochMs))
+            lines += e.headline
+            lines += e.lines
+        }
+        val recent = machine.checks.takeLast(6).reversed()
+        if (recent.isNotEmpty()) {
+            lines += t(lang, "Recent checks", "हाल की जाँचें")
+            recent.forEach {
+                lines += "${formatter.format(Instant.ofEpochMilli(it.atEpochMs))}  ${statusLabel(it.status, lang)}"
+            }
+        }
+        lines += footer(lang)
+        return lines
+    }
+
+    fun footer(lang: Language): String = t(lang,
+        "Kaan shows what changed, not why. If it keeps changing, ask a mechanic.",
+        "Kaan बदलाव बताता है, कारण नहीं। अगर यह बदलता रहे तो मैकेनिक को दिखाएँ।")
+
+    private fun changeLine(n: ChangeNote, lang: Language): String {
+        val range = "${n.lowHz.roundToInt()}-${n.highHz.roundToInt()} Hz"
+        val amount = String.format(Locale.US, "%.0f", abs(n.deltaDb))
+        val up = n.deltaDb > 0.0
+        return when (lang) {
+            Language.EN -> "${channelName(n.channel, lang)} at $range: $amount dB ${if (up) "higher" else "lower"} than this machine's normal."
+            Language.HI -> "${channelName(n.channel, lang)} $range पर: इस मशीन की सामान्य स्थिति से $amount dB ${if (up) "ज़्यादा" else "कम"}।"
+        }
+    }
+
+    fun channelName(c: Channel, lang: Language): String = when (lang) {
+        Language.EN -> if (c == Channel.VIBRATION) "Vibration" else "Sound"
+        Language.HI -> if (c == Channel.VIBRATION) "कंपन" else "आवाज़"
+    }
+
+    /** Where to look first, by channel and frequency range. These are pointers, not diagnoses. */
+    private fun pointer(n: ChangeNote, lang: Language): String {
+        val centre = (n.lowHz + n.highHz) / 2.0
+        return when (n.channel) {
+            Channel.VIBRATION -> when {
+                centre < 40.0 -> t(lang,
+                    "Look first at mounting bolts, the base, the coupling, and balance (blades or pulley).",
+                    "सबसे पहले माउंटिंग बोल्ट, आधार, कपलिंग और संतुलन (पंखुड़ियाँ या पुली) देखें।")
+                centre < 100.0 -> t(lang,
+                    "Look first at belts, the coupling and loose parts.",
+                    "सबसे पहले बेल्ट, कपलिंग और ढीले हिस्से देखें।")
+                else -> t(lang,
+                    "Look first at bearings and lubrication.",
+                    "सबसे पहले बेयरिंग और चिकनाई देखें।")
+            }
+            Channel.SOUND -> when {
+                centre < 500.0 -> t(lang,
+                    "Look first at mounting and loose covers.",
+                    "सबसे पहले माउंटिंग और ढीले कवर देखें।")
+                centre < 2000.0 -> t(lang,
+                    "Look first at belts, blades and rattling parts.",
+                    "सबसे पहले बेल्ट, पंखुड़ियाँ और खड़खड़ाते हिस्से देखें।")
+                else -> t(lang,
+                    "Look first at bearings, lubrication and air leaks.",
+                    "सबसे पहले बेयरिंग, चिकनाई और हवा के रिसाव देखें।")
+            }
+        }
+    }
+
+    private fun t(lang: Language, en: String, hi: String): String = if (lang == Language.EN) en else hi
+}
