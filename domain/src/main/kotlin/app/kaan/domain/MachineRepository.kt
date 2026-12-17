@@ -2,6 +2,7 @@ package app.kaan.domain
 
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
@@ -40,6 +41,7 @@ class JsonFileMachineRepository(private val dir: File) : MachineRepository {
         return LoadedMachines(machines.sortedBy { it.createdAtEpochMs }, unreadable)
     }
 
+    /** Null when there is no such machine. Throws when the machine's file exists but cannot be read. */
     override fun get(id: String): Machine? {
         val file = fileFor(id)
         return if (file.isFile) json.decodeFromString(Machine.serializer(), file.readText()) else null
@@ -47,13 +49,24 @@ class JsonFileMachineRepository(private val dir: File) : MachineRepository {
 
     override fun save(machine: Machine) {
         val target = fileFor(machine.id)
-        val temp = File(dir, "${machine.id}.json.tmp")
-        temp.writeText(json.encodeToString(Machine.serializer(), machine))
-        Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        // A temp file of its own per save, so two overlapping saves of one machine cannot share it,
+        // and the bytes reach the disk before the rename makes them the machine's file.
+        val temp = File.createTempFile("${machine.id}-", ".json.tmp", dir)
+        try {
+            FileOutputStream(temp).use { out ->
+                out.write(json.encodeToString(Machine.serializer(), machine).toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } catch (e: Exception) {
+            temp.delete()
+            throw e
+        }
     }
 
+    /** Throws when the file exists but cannot be removed, so the caller never reports a deletion that did not happen. */
     override fun delete(id: String) {
-        fileFor(id).delete()
+        Files.deleteIfExists(fileFor(id).toPath())
     }
 
     private fun fileFor(id: String): File {

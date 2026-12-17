@@ -15,7 +15,7 @@ internal object BaselineConsistency {
     fun isInconsistent(
         existing: List<List<Double>>,
         candidate: DoubleArray,
-        thresholds: DriftThresholds = DriftThresholds(),
+        thresholds: DriftThresholds,
     ): Boolean {
         if (existing.isEmpty()) return false
         val bands = candidate.size
