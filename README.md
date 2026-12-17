@@ -1,7 +1,7 @@
 # Kaan: the ustaad's ear for every small machine
 
 **iQOO Builders Cup, India Edition | Track: Open Innovation | Team: Not-Human's (solo lead)**
-**Status: idea stage. All code will be written during the Cup (Dec 16 to 27, 2026).**
+**Status: working prototype (17 Dec 2026). Built and tested on synthetic recordings and an emulator. Not yet validated on real machines: see [section 3a](#3a-what-exists-today).**
 
 > Hold your phone to a pump, mill or motor for 30 seconds. Kaan learns that machine's normal, then tells you when it changes.
 
@@ -23,12 +23,29 @@ Small machines run India's livelihoods: borewell pumps, flour and rice mills, wo
 ## 3. What Kaan does
 
 1. **Check (30 seconds):** the user holds the phone against the machine. Kaan records contact vibration and sound.
-2. **Learn the normal:** on a machine's first check, Kaan stores that machine's own healthy signature. No labelled fault data is needed.
-3. **Score the drift:** on every later check Kaan measures how far the machine has moved from its own normal.
-4. **Explain:** if it has drifted, Kaan names the frequency band that changed and what to check first (for example, "bearing-zone noise rising; check lubrication and mounting").
-5. **Record:** Kaan writes a one-page health record the technician can share with the owner. The camera reads the motor nameplate (make, HP, RPM) and attaches it to the record.
+2. **Learn the normal:** the first 3 checks, taken while the machine runs normally, become that machine's own baseline. A check that differs strongly from the earlier ones is refused, so a bad check cannot become "normal". No labelled fault data is needed.
+3. **Score the drift:** on every later check Kaan measures how far the machine has moved from its own normal, per frequency band, and reports Normal, A little different, Clearly different, or No signal.
+4. **Explain:** if it has drifted, Kaan names the channel and frequency range that changed, by how many dB, and offers generic places to look first (for example "belts, coupling and loose parts"). These pointers are heuristics keyed on the frequency range; they are not findings about the machine.
+5. **Record:** Kaan builds a one-page record (machine, today's result, recent history) that the technician can share as text. Reading the motor nameplate with the camera is planned, not built.
 
 **What we claim and what we do not.** Kaan detects *change from a machine's own normal*. It does not diagnose faults, and it does not replace a mechanic. It tells the owner when to call one.
+
+### 3a. What exists today
+
+| Built and tested | Planned, not built |
+|---|---|
+| Signal core in pure Kotlin: FFT, Welch spectra, band powers, anti-aliasing, quality gate | Nameplate scan with the camera |
+| Per-machine baseline, drift scoring, baseline consistency check | On-device LLM wording (today the text is fixed English and Hindi templates) |
+| Android app (Kotlin, Jetpack Compose): add machines, 30-second check, result, history, share, English / Hindi | Placement guidance and per-placement baselines (today: one baseline per machine, "use the same spot") |
+| Lab screen to record raw field data, and a laptop tool that analyses it with the same code | PDF export |
+| 96 automated tests; runs on an emulator | Calibration and validation on real machines (due before the final) |
+
+Known limits, stated plainly:
+
+- **The decision thresholds are initial values, not calibrated.** Independent review simulations suggest a healthy machine may show "a little different" fairly often if hand placement varies by about 3 dB. Calibrating them on real recordings is the next step; the laptop tool has a `scatter` command for exactly that.
+- **Nothing has run on a real machine or a real phone yet.** The emulator has no real vibration or sound, so a successful check is covered by tests only.
+- **The Hindi text has not been read by a native speaker.**
+- **A change can have many causes** (a different press, a neighbouring machine, load). Kaan says what changed, not why.
 
 ## 4. Why the phone is central
 
@@ -36,19 +53,18 @@ Small machines run India's livelihoods: borewell pumps, flour and rice mills, wo
 |---|---|
 | Accelerometer (highest rate Android allows) | Contact vibration of the machine body |
 | Microphone | Airborne sound of the machine |
-| Camera | Reads the motor nameplate; scans placement |
-| Haptics | Buzz tells the user when the phone is held steady |
-| On-device NPU / GPU | Runs the anomaly model and a small on-device LLM |
+| Haptics | Short buzz when recording starts and ends |
 | Local storage | Per-machine baseline and health history, fully offline |
+| Camera (planned) | Reads the motor nameplate |
+| On-device NPU / GPU (planned) | A small on-device LLM for wording; not in the prototype |
 
-Everything runs on the phone. It works in fields and mills with no signal, and no audio leaves the device.
+Everything runs on the phone. It works in fields and mills with no signal, and nothing is uploaded: the app has no internet permission. Ordinary checks keep only the machine's spectra and history, never a recording. The Lab screen is the exception: it saves a raw microphone and accelerometer recording on request, tells the user so, and has a "Delete all recordings" button.
 
 ## 5. AI approach
 
-- **Per-machine baseline:** features from the vibration and sound signals (spectral bands, band-energy ratios) are modelled per machine, per phone, per placement. Drift is scored against that baseline. This is the "normal-only" setting studied in the DCASE anomalous-sound benchmarks.
-- **On-device LLM:** a small model (Gemma-class, run with LiteRT-LM on the GPU) turns drift scores into plain-language explanations and a work order. The model is a helper for wording; the drift score comes from the signal model, not the LLM.
-- **Tool-calling flow:** the assistant calls recording, comparison, nameplate-reading and logging tools in order.
-- **Languages:** Hindi and English templates for the core explanations. Free-form questions are English first.
+- **Per-machine baseline (built):** the vibration and sound are reduced to band levels in overlapping log-spaced frequency bands (vibration: the three axes summed, so the phone's orientation does not matter). Each machine keeps the band levels of its first 3 healthy checks, and later checks are scored per band against their mean and spread. This is the "normal-only" setting studied in the DCASE anomalous-sound benchmarks. There is one baseline per machine, so the user is asked to press the phone in the same spot each time.
+- **Languages (built):** Hindi and English text from fixed templates. The Hindi has not been reviewed by a native speaker.
+- **On-device LLM (planned, not in the prototype):** a small model (Gemma-class, LiteRT-LM on the GPU) could turn drift scores into wording and a work order. The drift score would still come from the signal model, never from the LLM. The test phone for this project cannot run such a model, so templates stay the default.
 
 ## 6. Design choices that follow documented limits
 
@@ -56,21 +72,35 @@ These choices come from published evidence we reviewed, not from assumption.
 
 - Android apps targeting API 31 or higher are capped at 200 Hz for the accelerometer unless they hold the HIGH_SAMPLING_RATE_SENSORS permission (a normal permission, granted at install). We request it.
 - Background apps get no accelerometer events on Android 9 and above. Kaan is therefore a **foreground 30-second check**, not an always-on monitor.
-- Normal-only anomaly detection is uneven across machines (per-machine results in the MIMII benchmark range from AUC 0.45 to 1.00) and degrades when the microphone, placement or speed changes. So Kaan keeps one baseline per machine, phone and placement, and we report per-machine results honestly.
+- Normal-only anomaly detection is uneven across machines (per-machine results in the MIMII benchmark range from AUC 0.45 to 1.00) and degrades when the microphone, placement or speed changes. So Kaan keeps a separate baseline for every machine, stores the sensor and microphone settings with it and refuses a check made with different settings, and we will report per-machine results honestly.
 - Phone accelerometer studies show high accuracy on single machines with labelled faults in the lab, but these are not field evidence. We will test on real machines.
 - Best-measured on-device LLM path today: LiteRT-LM on the GPU with a Gemma-class model. NPU routes are an optional stretch.
 
-## 7. Five-day prototype plan (Dec 16 to 20)
+## 7. Prototype plan (Dec 16 to 20) and where it stands
 
-| Day | Goal |
-|---|---|
-| 1 | Sensing and recording pipeline, feature extraction, haptic placement guide |
-| 2 | Baseline learning and drift scoring, tested on fans, motors and a washing machine with seeded faults (added weight, loosened mount) |
-| 3 | Nameplate scan, explanation templates, on-device LLM wording, health-record page |
-| 4 | **Field test on at least 3 real pumps or mills.** Report results, including misses |
-| 5 | Polish, offline test, team video |
+| Day | Goal | Status |
+|---|---|---|
+| 1 | Sensing and recording pipeline, feature extraction | Done (steady-placement haptic guide dropped; start and end buzz only) |
+| 2 | Baseline learning and drift scoring | Done on synthetic signals; tested on a fan, motor or washing machine: **not yet** |
+| 3 | Explanation templates, record page | Done. Nameplate scan and LLM wording: **not built** |
+| 4 | **Field test on at least 3 real pumps or mills.** Report results, including misses | **Not yet** |
+| 5 | Polish, offline test, team video | In progress |
 
-Stack: React Native / Expo (TypeScript) with small native Android modules for high-rate sensing, audio capture and the on-device model runtime.
+Stack: Kotlin and Jetpack Compose. The signal core, domain logic and laptop tool are plain JVM modules, so the same code runs on the phone and on a laptop. (The first plan said React Native / Expo; it changed because high-rate sensing and raw audio capture are simpler and more predictable in native Android.)
+
+## 7a. Build, test and run
+
+Requires JDK 21 and the Android SDK (platform 37, build-tools 36). Put `sdk.dir=<path>` in `local.properties` or set `ANDROID_HOME`.
+
+```
+./gradlew :core-dsp:test :domain:test :tools:test   # 96 tests, no phone needed
+./gradlew :app:assembleDebug                         # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :tools:run --args="analyze <capture-folder>"
+./gradlew :tools:run --args="evaluate --baseline A --baseline B --baseline C <check-folders...>"
+./gradlew :tools:run --args="scatter <healthy-folders...>"   # how much healthy repeats differ
+```
+
+Field recordings come from the app's Lab screen. They are saved under `/sdcard/Android/data/app.kaan/files/captures` and can be analysed with the commands above. Getting them off the phone: `adb pull` of that folder is refused for the adb shell user on some Android 11+ builds (it was refused on the API 30 emulator until `adb root`), so check your phone first; the Lab screen's recordings can also be copied over USB file transfer where the phone allows it.
 
 ## 8. Validation we will publish
 
@@ -96,11 +126,11 @@ Stack: React Native / Expo (TypeScript) with small native Android modules for hi
 
 | Risk | Handling |
 |---|---|
-| Drift score is noisy on some machines | Per-machine baseline, repeat-check averaging, show confidence, publish misses |
-| Placement changes the signal | Haptic guide, on-screen marker, baseline tied to placement |
+| Drift score is noisy on some machines | Per-machine baseline from 3 checks with a floor on the spread; poor recordings and inconsistent baseline checks are refused. Calibration on real machines is still to do; publish misses |
+| Placement changes the signal | The app asks for the same spot each time, and a flat shift across all frequencies is flagged as "may be placement". No placement marker or per-placement baseline yet |
 | Android limits background sensing | Foreground check by design |
-| LLM output quality in Hindi is unproven | Deterministic Hindi and English templates for core text; LLM is optional wording |
-| Overclaiming | No diagnosis claims; the app says "changed, check this" |
+| LLM output quality in Hindi is unproven | No LLM in the prototype: fixed Hindi and English templates (Hindi still needs a native read) |
+| Overclaiming | No diagnosis claims; the app says what changed, not why |
 
 ## 12. References
 
