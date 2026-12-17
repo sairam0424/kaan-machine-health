@@ -1,0 +1,101 @@
+package app.kaan.domain
+
+import app.kaan.dsp.BandPlan
+import app.kaan.dsp.BaselineModel
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class MachineKind { PUMP, MOTOR, FAN, MILL, COMPRESSOR, OTHER }
+
+@Serializable
+enum class Channel { VIBRATION, SOUND }
+
+/** NORMAL, WATCH and CHANGED compare a check with the machine's own baseline. SIGNAL_LOST means no machine signal was found. */
+@Serializable
+enum class CheckStatus { NORMAL, WATCH, CHANGED, SIGNAL_LOST }
+
+/** What was read off the motor nameplate. Free text because plates vary widely. */
+@Serializable
+data class Nameplate(
+    val make: String? = null,
+    val power: String? = null,
+    val rpm: String? = null,
+    val rawText: String? = null,
+)
+
+/**
+ * The healthy checks recorded for one channel of one machine, with the exact analysis settings
+ * they were made with. Later checks must be analysed with the same settings, so these are stored.
+ */
+@Serializable
+data class ChannelBaseline(
+    val analysisKey: String,
+    val fs: Double,
+    val segmentLength: Int,
+    val edgesHz: List<Double>,
+    val vectors: List<List<Double>>,
+) {
+    val checks: Int get() = vectors.size
+
+    fun plan(): BandPlan = BandPlan(edgesHz.toDoubleArray())
+
+    fun withVector(bandDb: DoubleArray): ChannelBaseline = copy(vectors = vectors + listOf(bandDb.toList()))
+
+    fun toModel(): BaselineModel =
+        BaselineModel.fromVectors(plan(), analysisKey, vectors.map { it.toDoubleArray() })
+}
+
+@Serializable
+data class ChangeNote(
+    val channel: Channel,
+    val lowHz: Double,
+    val highHz: Double,
+    /** Positive means louder or stronger than this machine's baseline. */
+    val deltaDb: Double,
+)
+
+@Serializable
+data class CheckRecord(
+    val atEpochMs: Long,
+    val status: CheckStatus,
+    /** 1.0 is the CHANGED line (see DriftResult.score); the larger of the two channels. */
+    val score: Double,
+    val vibrationScore: Double = 0.0,
+    val soundScore: Double = 0.0,
+    /** True when every band moved about the same, which is often how pressing the phone differently looks. */
+    val flatChange: Boolean = false,
+    val notes: List<ChangeNote> = emptyList(),
+    val baselineChecks: Int = 0,
+)
+
+@Serializable
+data class Machine(
+    val id: String,
+    val name: String,
+    val kind: MachineKind,
+    val createdAtEpochMs: Long,
+    val notes: String = "",
+    val nameplate: Nameplate? = null,
+    val vibration: ChannelBaseline? = null,
+    val sound: ChannelBaseline? = null,
+    val checks: List<CheckRecord> = emptyList(),
+    /** Version of the stored layout, so a later app version can migrate older files instead of failing to read them. */
+    val schemaVersion: Int = SCHEMA_VERSION,
+) {
+    /** Forget the learned normal (history is kept) so the machine can be taught again, for example after a repair. */
+    fun withoutBaseline(): Machine = copy(vibration = null, sound = null)
+
+    /** Number of accepted baseline checks (the smaller of the two channels). */
+    val baselineChecks: Int get() = minOf(vibration?.checks ?: 0, sound?.checks ?: 0)
+
+    val baselineComplete: Boolean get() = baselineChecks >= CheckEngine.BASELINE_CHECKS
+
+    init {
+        require(ID_PATTERN.matches(id)) { "machine id may only contain letters, digits, '-' and '_'" }
+    }
+
+    companion object {
+        const val SCHEMA_VERSION = 1
+        val ID_PATTERN = Regex("[A-Za-z0-9_-]{1,64}")
+    }
+}

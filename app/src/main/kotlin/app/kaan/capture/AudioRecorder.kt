@@ -1,0 +1,119 @@
+package app.kaan.capture
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
+
+/**
+ * Mono 16-bit PCM from the microphone. [failed] is true when the recording stopped because the
+ * microphone returned an error part-way through (for example another app took it).
+ */
+class AudioCapture(
+    val pcm: ShortArray,
+    val sampleRateHz: Int,
+    val source: String,
+    val failed: Boolean = false,
+)
+
+/**
+ * Records with the UNPROCESSED source when the phone supports it (no gain control, noise
+ * suppression or equalisation, so levels are comparable between checks), otherwise the MIC source.
+ * The caller must hold RECORD_AUDIO.
+ */
+class AudioRecorder(private val context: Context) {
+    private val lock = Any()
+    private var record: AudioRecord? = null
+    private var thread: Thread? = null
+
+    @Volatile
+    private var running = false
+
+    @Volatile
+    private var failed = false
+    private var buffer = ShortArray(48_000 * 40)
+    private var count = 0
+    private var sourceName = "none"
+
+    @SuppressLint("MissingPermission")
+    fun start(requestedSampleRateHz: Int = 48_000): Boolean {
+        val audioManager = context.getSystemService(AudioManager::class.java)
+        val unprocessed =
+            audioManager?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true"
+        val source = if (unprocessed) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.MIC
+        sourceName = if (unprocessed) "UNPROCESSED" else "MIC"
+
+        val minBytes = AudioRecord.getMinBufferSize(
+            requestedSampleRateHz, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+        )
+        if (minBytes <= 0) return false
+
+        val rec = AudioRecord.Builder()
+            .setAudioSource(source)
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(requestedSampleRateHz)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .build(),
+            )
+            .setBufferSizeInBytes(maxOf(minBytes * 4, requestedSampleRateHz * 2))
+            .build()
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec.release()
+            return false
+        }
+
+        synchronized(lock) { count = 0 }
+        failed = false
+        rec.startRecording()
+        // startRecording() does not throw when another app holds the microphone: check the state.
+        if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            rec.release()
+            return false
+        }
+        record = rec
+        running = true
+        thread = Thread({ readLoop(rec) }, "kaan-audio").also {
+            it.priority = Thread.MAX_PRIORITY
+            it.start()
+        }
+        return true
+    }
+
+    fun stop(): AudioCapture {
+        running = false
+        thread?.join(2_000)
+        thread = null
+        val rec = record
+        record = null
+        val rate = rec?.sampleRate ?: 0
+        try {
+            rec?.stop()
+        } finally {
+            rec?.release()
+        }
+        return synchronized(lock) {
+            AudioCapture(buffer.copyOf(count), rate, sourceName, failed)
+        }
+    }
+
+    private fun readLoop(rec: AudioRecord) {
+        val chunk = ShortArray(4_096)
+        while (running) {
+            val read = rec.read(chunk, 0, chunk.size)
+            if (read > 0) {
+                synchronized(lock) {
+                    if (count + read > buffer.size) buffer = buffer.copyOf(buffer.size * 2)
+                    System.arraycopy(chunk, 0, buffer, count, read)
+                    count += read
+                }
+            } else if (read < 0) {
+                failed = true
+                break
+            }
+        }
+    }
+}
