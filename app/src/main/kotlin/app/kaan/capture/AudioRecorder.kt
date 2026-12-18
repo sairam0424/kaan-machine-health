@@ -37,14 +37,24 @@ class AudioRecorder(private val context: Context) {
     private var count = 0
     private var sourceName = "none"
 
-    @SuppressLint("MissingPermission")
+    /**
+     * Tries UNPROCESSED first when the phone advertises it, then falls back to MIC. A phone that
+     * advertises UNPROCESSED but cannot open it must still be able to record. The source that worked
+     * is stored with the recording, and a baseline only accepts checks made with the same source.
+     */
     fun start(requestedSampleRateHz: Int = 48_000): Boolean {
         val audioManager = context.getSystemService(AudioManager::class.java)
         val unprocessed =
             audioManager?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true"
-        val source = if (unprocessed) MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.MIC
-        sourceName = if (unprocessed) "UNPROCESSED" else "MIC"
+        val candidates = buildList {
+            if (unprocessed) add(MediaRecorder.AudioSource.UNPROCESSED to "UNPROCESSED")
+            add(MediaRecorder.AudioSource.MIC to "MIC")
+        }
+        return candidates.any { (source, name) -> tryStart(source, name, requestedSampleRateHz) }
+    }
 
+    @SuppressLint("MissingPermission")
+    private fun tryStart(source: Int, name: String, requestedSampleRateHz: Int): Boolean {
         val minBytes = AudioRecord.getMinBufferSize(
             requestedSampleRateHz, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
         )
@@ -86,6 +96,7 @@ class AudioRecorder(private val context: Context) {
             return false
         }
         record = rec
+        sourceName = name
         running = true
         thread = Thread({ readLoop(rec) }, "kaan-audio").also {
             it.priority = Thread.MAX_PRIORITY

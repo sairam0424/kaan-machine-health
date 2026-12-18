@@ -99,6 +99,9 @@ class AppController(private val context: Context) {
     /** True from the Lab's countdown until its recording is saved, so the screen can lock its controls. */
     val labBusy: Boolean get() = lab is LabUi.GetReady || lab is LabUi.Recording
 
+    /** True while the "stop this recording?" question is on screen. */
+    var cancelPrompt by mutableStateOf(false); private set
+
     /** A message the user must see (for example a failed save), shown until dismissed. */
     var notice by mutableStateOf<String?>(null); private set
 
@@ -113,6 +116,11 @@ class AppController(private val context: Context) {
     fun open(target: Screen) {
         if (target == Screen.Lab) recordingCount = CaptureExporter.count(context)
         screen = target
+    }
+
+    /** Shows [message] until the user dismisses it. */
+    fun tell(message: String) {
+        notice = message
     }
 
     fun dismissNotice() {
@@ -153,13 +161,32 @@ class AppController(private val context: Context) {
         }
     }
 
+    /** Cancel or Back during a scan: ask first once recording has started, because it throws away up to 30 s of work. */
+    fun requestCancel() {
+        val s = screen
+        val recording = (s is Screen.Checking && s.phase is CheckPhase.Recording) || lab is LabUi.Recording
+        if (recording) cancelPrompt = true else cancelScan()
+    }
+
+    /** The user chose to keep recording. */
+    fun keepRecording() {
+        cancelPrompt = false
+    }
+
     fun cancelScan() {
+        cancelPrompt = false
         cancelRequested = true
     }
 
     /** The sensors stop when the app is not visible, so a recording cannot continue in the background. */
     fun onActivityStopped() {
-        if (scanRunning) cancelRequested = true
+        if (!scanRunning) return
+        cancelRequested = true
+        notice = Ui.t(
+            language,
+            "The recording stopped because Kaan left the screen. Nothing was saved. Keep the app open while recording.",
+            "Kaan के स्क्रीन से हटने पर रिकॉर्डिंग रुक गई। कुछ भी सहेजा नहीं गया। रिकॉर्डिंग के दौरान ऐप खुला रखें।",
+        )
     }
 
     /** Counts down, records 30 seconds, analyses on the phone and saves the result. */
@@ -199,6 +226,7 @@ class AppController(private val context: Context) {
                 post { screen = Screen.Result(machineId, ResultUi.Failed(e.message ?: e.javaClass.simpleName)) }
             } finally {
                 scanRunning = false
+                post { cancelPrompt = false }
             }
         }, "kaan-check").start()
     }
@@ -239,6 +267,7 @@ class AppController(private val context: Context) {
                 post { lab = LabUi.Failed(e.message ?: e.javaClass.simpleName) }
             } finally {
                 scanRunning = false
+                post { cancelPrompt = false }
             }
         }, "kaan-lab").start()
     }
