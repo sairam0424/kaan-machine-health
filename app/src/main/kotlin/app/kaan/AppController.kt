@@ -59,6 +59,9 @@ sealed interface ResultUi {
 /** What the Lab screen is doing. */
 sealed interface LabUi {
     data object Idle : LabUi
+
+    /** Counting down so the phone can be put on the machine before the recording starts. */
+    data class GetReady(val secondsLeft: Int) : LabUi
     data class Recording(val elapsedMs: Long, val totalMs: Long, val samples: Int) : LabUi
     data class Done(val lines: List<String>, val folder: String) : LabUi
     data class Failed(val message: String) : LabUi
@@ -92,6 +95,9 @@ class AppController(private val context: Context) {
 
     /** Raw recordings saved by the Lab screen and still on the phone. */
     var recordingCount by mutableStateOf(0); private set
+
+    /** True from the Lab's countdown until its recording is saved, so the screen can lock its controls. */
+    val labBusy: Boolean get() = lab is LabUi.GetReady || lab is LabUi.Recording
 
     /** A message the user must see (for example a failed save), shown until dismissed. */
     var notice by mutableStateOf<String?>(null); private set
@@ -202,12 +208,21 @@ class AppController(private val context: Context) {
         if (scanRunning) return
         scanRunning = true
         cancelRequested = false
-        lab = LabUi.Recording(0, SCAN_MS, 0)
+        lab = LabUi.GetReady(LAB_PRE_ROLL_SECONDS)
         Thread({
             try {
+                // Time to put the phone on the machine: the countdown is not recorded.
+                for (left in LAB_PRE_ROLL_SECONDS downTo 1) {
+                    post { lab = LabUi.GetReady(left) }
+                    Thread.sleep(1000)
+                    if (cancelRequested) throw CancellationException()
+                }
+                buzz(60)
+                post { lab = LabUi.Recording(0, SCAN_MS, 0) }
                 val raw = ScanSession(context).run(SCAN_MS, isCancelled = { cancelRequested }) { p ->
                     post { lab = LabUi.Recording(p.elapsedMs, p.totalMs, p.imuSamples) }
                 }
+                buzz(200)
                 // Save first: the recording is the point of a field trip, the summary is a bonus.
                 val folder = CaptureExporter.write(context, label, raw)
                 CaptureExporter.prune(context)
@@ -317,6 +332,9 @@ class AppController(private val context: Context) {
     companion object {
         const val SCAN_MS = 30_000L
         const val PRE_ROLL_SECONDS = 3
+
+        /** Longer than a check's: in the field the phone must be carried to and set on the machine. */
+        const val LAB_PRE_ROLL_SECONDS = 5
         private const val TAG = "Kaan"
         private const val KEY_LANGUAGE = "language"
     }

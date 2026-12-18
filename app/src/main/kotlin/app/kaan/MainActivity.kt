@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun KaanRoot(c: AppController) {
     val view = LocalView.current
-    val recording = c.screen is Screen.Checking || c.lab is LabUi.Recording
+    val recording = c.screen is Screen.Checking || c.labBusy
     // The screen stays on while recording, because sensors stop when the phone locks.
     DisposableEffect(recording) {
         view.keepScreenOn = recording
@@ -61,7 +61,7 @@ fun KaanRoot(c: AppController) {
             is Screen.Checking -> c.cancelScan()
             is Screen.MachineDetail -> c.open(Screen.MachineList)
             is Screen.Result -> c.open(Screen.MachineDetail(s.id))
-            Screen.Lab -> if (c.lab is LabUi.Recording) c.cancelScan() else c.open(Screen.MachineList)
+            Screen.Lab -> if (c.labBusy) c.cancelScan() else c.open(Screen.MachineList)
             Screen.MachineList -> Unit
         }
     }
