@@ -93,6 +93,7 @@ fun LabScreen(c: AppController) {
                 when (state) {
                     is LabUi.GetReady -> "Get ready..."
                     is LabUi.Recording -> "Recording..."
+                    LabUi.Saving -> "Saving..."
                     else -> "Record 30 seconds"
                 },
             )
@@ -117,6 +118,7 @@ fun LabScreen(c: AppController) {
                 Text("${state.elapsedMs / 1000} s of ${state.totalMs / 1000} s, ${state.samples} accelerometer samples")
                 Text("Back cancels the recording.", style = MaterialTheme.typography.bodySmall)
             }
+            LabUi.Saving -> Text("Saving the recording to the phone...", style = MaterialTheme.typography.titleMedium)
             is LabUi.Done -> {
                 state.lines.forEach { Text(it, fontFamily = FontFamily.Monospace) }
                 Text("Saved: ${state.folder}", style = MaterialTheme.typography.bodySmall)

@@ -17,6 +17,7 @@ import app.kaan.capture.RawCapture
 import app.kaan.capture.ScanSession
 import app.kaan.capture.toCaptureData
 import app.kaan.domain.CaptureFiles
+import app.kaan.domain.CancelAction
 import app.kaan.domain.CheckEngine
 import app.kaan.domain.CheckOutcome
 import app.kaan.domain.CheckPersistence
@@ -24,10 +25,13 @@ import app.kaan.domain.CheckRecord
 import app.kaan.domain.Explainer
 import app.kaan.domain.JsonFileMachineRepository
 import app.kaan.domain.Language
+import app.kaan.domain.LeftScreenAction
 import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
 import app.kaan.domain.PersistResult
 import app.kaan.domain.Problem
+import app.kaan.domain.ScanLifecycle
+import app.kaan.domain.ScanPhase
 import app.kaan.ui.Ui
 import java.io.File
 import java.time.ZoneId
@@ -63,6 +67,9 @@ sealed interface LabUi {
     /** Counting down so the phone can be put on the machine before the recording starts. */
     data class GetReady(val secondsLeft: Int) : LabUi
     data class Recording(val elapsedMs: Long, val totalMs: Long, val samples: Int) : LabUi
+
+    /** The recording is complete and is being written to the phone. It can no longer be cancelled. */
+    data object Saving : LabUi
     data class Done(val lines: List<String>, val folder: String) : LabUi
     data class Failed(val message: String) : LabUi
 }
@@ -81,11 +88,8 @@ class AppController(private val context: Context) {
     private val prefs = context.getSharedPreferences("kaan", Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
 
-    @Volatile
-    private var cancelRequested = false
-
-    @Volatile
-    private var scanRunning = false
+    /** The rules for one scan at a time: countdown, recording, then analysing and saving. */
+    private val scan = ScanLifecycle()
 
     var machines by mutableStateOf(emptyList<Machine>()); private set
     var unreadableFiles by mutableStateOf(emptyList<String>()); private set
@@ -97,7 +101,7 @@ class AppController(private val context: Context) {
     var recordingCount by mutableStateOf(0); private set
 
     /** True from the Lab's countdown until its recording is saved, so the screen can lock its controls. */
-    val labBusy: Boolean get() = lab is LabUi.GetReady || lab is LabUi.Recording
+    val labBusy: Boolean get() = lab is LabUi.GetReady || lab is LabUi.Recording || lab is LabUi.Saving
 
     /** True while the "stop this recording?" question is on screen. */
     var cancelPrompt by mutableStateOf(false); private set
@@ -161,11 +165,17 @@ class AppController(private val context: Context) {
         }
     }
 
-    /** Cancel or Back during a scan: ask first once recording has started, because it throws away up to 30 s of work. */
+    /**
+     * Cancel or Back during a scan. Asks first once recording has started, because stopping throws
+     * away up to 30 s of work; cancels at once during the countdown; does nothing once the
+     * recording is finished and being saved, because there is nothing left to stop.
+     */
     fun requestCancel() {
-        val s = screen
-        val recording = (s is Screen.Checking && s.phase is CheckPhase.Recording) || lab is LabUi.Recording
-        if (recording) cancelPrompt = true else cancelScan()
+        when (scan.requestCancel()) {
+            CancelAction.ASK_FIRST -> cancelPrompt = true
+            CancelAction.CANCEL_NOW -> cancelScan()
+            CancelAction.IGNORE -> Unit
+        }
     }
 
     /** The user chose to keep recording. */
@@ -175,42 +185,51 @@ class AppController(private val context: Context) {
 
     fun cancelScan() {
         cancelPrompt = false
-        cancelRequested = true
+        scan.confirmCancel()
     }
 
     /** The sensors stop when the app is not visible, so a recording cannot continue in the background. */
     fun onActivityStopped() {
-        if (!scanRunning) return
-        cancelRequested = true
-        notice = Ui.t(
-            language,
-            "The recording stopped because Kaan left the screen. Nothing was saved. Keep the app open while recording.",
-            "Kaan के स्क्रीन से हटने पर रिकॉर्डिंग रुक गई। कुछ भी सहेजा नहीं गया। रिकॉर्डिंग के दौरान ऐप खुला रखें।",
-        )
+        if (scan.onLeftScreen() != LeftScreenAction.STOP_AND_TELL) return
+        // Do not bury a message the user has not read yet (for example a failed save).
+        if (notice == null) {
+            notice = Ui.t(
+                language,
+                "The recording stopped because Kaan left the screen. Nothing was saved. Keep the app open while recording.",
+                "Kaan के स्क्रीन से हटने पर रिकॉर्डिंग रुक गई। कुछ भी सहेजा नहीं गया। रिकॉर्डिंग के दौरान ऐप खुला रखें।",
+            )
+        }
     }
 
     /** Counts down, records 30 seconds, analyses on the phone and saves the result. */
     fun startCheck(machineId: String) {
-        if (scanRunning || machine(machineId) == null) return
-        scanRunning = true
-        cancelRequested = false
+        val machine = machine(machineId) ?: return
+        if (!scan.start()) return
+        // A machine whose sound baseline was made with one microphone source must be checked with the same one.
+        val requiredSource = machine.sound?.audioSource
         screen = Screen.Checking(machineId, CheckPhase.GetReady(PRE_ROLL_SECONDS))
         Thread({
             try {
                 for (left in PRE_ROLL_SECONDS downTo 1) {
                     post { screen = Screen.Checking(machineId, CheckPhase.GetReady(left)) }
                     Thread.sleep(1000)
-                    if (cancelRequested) throw CancellationException()
+                    if (scan.cancelRequested) throw CancellationException()
                 }
                 buzz(60)
-                val raw = ScanSession(context).run(SCAN_MS, isCancelled = { cancelRequested }) { p ->
+                scan.recordingStarted()
+                val raw = ScanSession(context).run(
+                    SCAN_MS, isCancelled = { scan.cancelRequested }, requiredAudioSource = requiredSource,
+                ) { p ->
                     post { screen = Screen.Checking(machineId, CheckPhase.Recording(p.elapsedMs, p.totalMs)) }
                 }
+                // From here the recording is complete and will be saved: there is nothing left to cancel.
+                scan.recordingEnded()
+                post { cancelPrompt = false }
                 buzz(200)
                 post { screen = Screen.Checking(machineId, CheckPhase.Analysing) }
                 // Read the machine again now: the copy from before the recording may be out of date.
-                val machine = repository.get(machineId) ?: throw IllegalStateException("This machine no longer exists.")
-                val persisted = CheckPersistence.apply(repository, analyse(machine, raw))
+                val current = repository.get(machineId) ?: throw IllegalStateException("This machine no longer exists.")
+                val persisted = CheckPersistence.apply(repository, analyse(current, raw))
                 post {
                     when (persisted) {
                         is PersistResult.BaselineSaved -> replaceMachine(persisted.machine)
@@ -225,7 +244,7 @@ class AppController(private val context: Context) {
                 Log.w(TAG, "check failed", e)
                 post { screen = Screen.Result(machineId, ResultUi.Failed(e.message ?: e.javaClass.simpleName)) }
             } finally {
-                scanRunning = false
+                scan.finish()
                 post { cancelPrompt = false }
             }
         }, "kaan-check").start()
@@ -233,9 +252,7 @@ class AppController(private val context: Context) {
 
     /** Records 30 seconds and saves the raw data without scoring it (field recordings). */
     fun startLab(label: String) {
-        if (scanRunning) return
-        scanRunning = true
-        cancelRequested = false
+        if (!scan.start()) return
         lab = LabUi.GetReady(LAB_PRE_ROLL_SECONDS)
         Thread({
             try {
@@ -243,12 +260,18 @@ class AppController(private val context: Context) {
                 for (left in LAB_PRE_ROLL_SECONDS downTo 1) {
                     post { lab = LabUi.GetReady(left) }
                     Thread.sleep(1000)
-                    if (cancelRequested) throw CancellationException()
+                    if (scan.cancelRequested) throw CancellationException()
                 }
                 buzz(60)
+                scan.recordingStarted()
                 post { lab = LabUi.Recording(0, SCAN_MS, 0) }
-                val raw = ScanSession(context).run(SCAN_MS, isCancelled = { cancelRequested }) { p ->
+                val raw = ScanSession(context).run(SCAN_MS, isCancelled = { scan.cancelRequested }) { p ->
                     post { lab = LabUi.Recording(p.elapsedMs, p.totalMs, p.imuSamples) }
+                }
+                scan.recordingEnded()
+                post {
+                    cancelPrompt = false
+                    lab = LabUi.Saving
                 }
                 buzz(200)
                 // Save first: the recording is the point of a field trip, the summary is a bonus.
@@ -266,7 +289,7 @@ class AppController(private val context: Context) {
                 Log.w(TAG, "lab recording failed", e)
                 post { lab = LabUi.Failed(e.message ?: e.javaClass.simpleName) }
             } finally {
-                scanRunning = false
+                scan.finish()
                 post { cancelPrompt = false }
             }
         }, "kaan-lab").start()
@@ -274,7 +297,7 @@ class AppController(private val context: Context) {
 
     /** Deletes every raw recording the Lab screen saved. */
     fun deleteRecordings() {
-        if (scanRunning) return
+        if (scan.phase != ScanPhase.IDLE) return
         Thread({
             val removed = try {
                 CaptureExporter.deleteAll(context)

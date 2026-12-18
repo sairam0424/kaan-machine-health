@@ -1,8 +1,12 @@
 package app.kaan.domain
 
+import app.kaan.dsp.AudioPipeline
 import app.kaan.dsp.BandPlan
 import app.kaan.dsp.BaselineModel
 import kotlinx.serialization.Serializable
+
+/** The shape of an audio analysis key: aud-fs<rate>-seg<n>-trim<s>-<source>. */
+private val AUDIO_KEY = Regex("^aud-fs\\d+-seg\\d+-trim[0-9.]+-(.+)$")
 
 @Serializable
 enum class MachineKind { PUMP, MOTOR, FAN, MILL, COMPRESSOR, OTHER }
@@ -36,6 +40,13 @@ data class ChannelBaseline(
     val vectors: List<List<Double>>,
 ) {
     val checks: Int get() = vectors.size
+
+    /**
+     * The microphone source this sound baseline was recorded with, or null when the key names none
+     * (a vibration baseline, an older key, or "unknown"). A later check must use the same source.
+     */
+    val audioSource: String?
+        get() = AUDIO_KEY.matchEntire(analysisKey)?.groupValues?.get(1)?.takeIf { it != AudioPipeline.UNKNOWN_SOURCE }
 
     fun plan(): BandPlan = BandPlan(edgesHz.toDoubleArray())
 

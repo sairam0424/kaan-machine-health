@@ -130,9 +130,11 @@ fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
                     if (granted) {
                         c.startCheck(machineId)
                     } else {
-                        c.tell(Ui.t(lang, "The microphone permission is off. Tap the check button to allow it.",
-                            "माइक्रोफ़ोन की अनुमति बंद है। अनुमति देने के लिए जाँच का बटन दबाएँ।"))
+                        // A permission that was denied in Settings cannot be asked for again in the app: go there.
+                        c.tell(Ui.t(lang, "The microphone permission is off. Turn it on under Permissions, then come back and start the check.",
+                            "माइक्रोफ़ोन की अनुमति बंद है। अनुमतियाँ में उसे चालू करें, फिर लौटकर जाँच शुरू करें।"))
                         c.open(Screen.MachineDetail(machineId))
+                        openAppSettings(context)
                     }
                 },
             ) {

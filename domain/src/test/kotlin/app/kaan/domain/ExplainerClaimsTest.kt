@@ -54,6 +54,22 @@ class ExplainerClaimsTest {
     }
 
     @Test
+    fun theBlockedMicrophoneAdviceNamesOnlyCausesThatReallyGiveExactZeros() {
+        // A covered microphone still returns noise, so "covered" would send the user the wrong way.
+        for (lang in Language.entries) {
+            val text = Explainer.problemText(ProblemCode.MICROPHONE_BLOCKED, lang)
+            assertTrue("covered" !in text && "ढका" !in text, text)
+        }
+        assertTrue(Explainer.problemText(ProblemCode.MICROPHONE_BLOCKED, Language.EN).contains("permission"))
+    }
+
+    @Test
+    fun aChangedSettingsMessageDoesNotBlameAHeadsetOnly() {
+        val text = Explainer.problemText(ProblemCode.BASELINE_SETTINGS_CHANGED, Language.EN)
+        assertTrue(text.contains("updated") && text.contains("Learn normal again"), text)
+    }
+
+    @Test
     fun aRecordForAMachineWithNoCheckYetStillReads() {
         val lines = Explainer.reportLines(machine, null, Language.EN, ZoneId.of("Asia/Kolkata"))
         assertTrue(lines.first().contains("Borewell pump"))

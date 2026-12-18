@@ -40,7 +40,7 @@ Small machines run India's livelihoods: borewell pumps, flour and rice mills, wo
 | Per-machine baseline, drift scoring, baseline consistency check | On-device LLM wording (today the text is fixed English and Hindi templates) |
 | Android app (Kotlin, Jetpack Compose): add machines, 30-second check, result, history and trend chart, share, English / Hindi | Placement guidance and per-placement baselines (today: one baseline per machine, "use the same spot") |
 | Lab screen to record raw field data, and a laptop tool that analyses it with the same code | PDF export |
-| 101 automated tests; runs on an emulator | Calibration and validation on real machines (due before the final) |
+| 112 automated tests; runs on an emulator | Calibration and validation on real machines (due before the final) |
 
 Known limits, stated plainly:
 
@@ -95,7 +95,7 @@ Stack: Kotlin and Jetpack Compose. The signal core, domain logic and laptop tool
 Requires JDK 21 and the Android SDK (platform 37, build-tools 36). Put `sdk.dir=<path>` in `local.properties` or set `ANDROID_HOME`.
 
 ```
-./gradlew :core-dsp:test :domain:test :tools:test   # 101 tests, no phone needed
+./gradlew :core-dsp:test :domain:test :tools:test   # 112 tests, no phone needed
 ./gradlew :app:assembleDebug                         # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :tools:run --args="analyze <capture-folder>"
 ./gradlew :tools:run --args="evaluate --baseline A --baseline B --baseline C <check-folders...>"

@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.kaan.domain.CheckRecord
 import app.kaan.domain.CheckStatus
+import app.kaan.domain.Explainer
 import app.kaan.domain.Language
 import kotlin.math.max
 
@@ -39,12 +40,16 @@ fun TrendChart(records: List<CheckRecord>, lang: Language, modifier: Modifier = 
     val shown = records.takeLast(MAX_POINTS)
     if (shown.size < 2) return
 
+    // Every shown check is counted, so the spoken numbers always add up to the total.
+    val latest = Explainer.statusLabel(shown.last().status, lang)
     val description = Ui.t(
         lang,
         "Trend of the last ${shown.size} checks: ${count(shown, CheckStatus.NORMAL)} normal, " +
-            "${count(shown, CheckStatus.WATCH)} a little different, ${count(shown, CheckStatus.CHANGED)} clearly different.",
+            "${count(shown, CheckStatus.WATCH)} a little different, ${count(shown, CheckStatus.CHANGED)} clearly different, " +
+            "${count(shown, CheckStatus.SIGNAL_LOST)} with no machine signal. Latest: $latest.",
         "पिछली ${shown.size} जाँचों का रुझान: ${count(shown, CheckStatus.NORMAL)} सामान्य, " +
-            "${count(shown, CheckStatus.WATCH)} थोड़ी अलग, ${count(shown, CheckStatus.CHANGED)} साफ़ अलग।",
+            "${count(shown, CheckStatus.WATCH)} थोड़ी अलग, ${count(shown, CheckStatus.CHANGED)} साफ़ अलग, " +
+            "${count(shown, CheckStatus.SIGNAL_LOST)} में मशीन का सिग्नल नहीं मिला। सबसे नई: $latest।",
     )
     val lineColor = MaterialTheme.colorScheme.outline
     val watchColor = Ui.statusColor(CheckStatus.WATCH)
