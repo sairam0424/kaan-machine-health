@@ -135,9 +135,11 @@ class AudioPipeline(
     val segmentLength: Int,
     private val thresholds: QualityThresholds = DEFAULT_THRESHOLDS,
     private val trimSeconds: Double = 0.5,
+    /** Which microphone source recorded the audio (for example UNPROCESSED or MIC). Their responses differ. */
+    val source: String = UNKNOWN_SOURCE,
 ) {
     /** Identifies the analysis settings. Profiles are only comparable when this matches. */
-    val analysisKey: String = "aud-fs${fs.toInt()}-seg$segmentLength-trim$trimSeconds"
+    val analysisKey: String = "aud-fs${fs.toInt()}-seg$segmentLength-trim$trimSeconds-$source"
 
     fun process(pcm: DoubleArray): ChannelResult {
         Validate.finite("audio", pcm)
@@ -163,6 +165,7 @@ class AudioPipeline(
             windowRms = SignalStats.windowRms(centred, fs.toInt()),
             clipFraction = SignalStats.clipFraction(kept),
             thresholds = thresholds,
+            allSamplesZero = kept.all { it == 0.0 },
         )
         return ChannelResult(SpectralProfile.from(spectrum, plan, analysisKey), quality, seconds)
     }
@@ -173,14 +176,17 @@ class AudioPipeline(
 
         private const val MIN_AUDIO_RATE_HZ = 32000.0
 
-        fun forSampleRate(sampleRateHz: Double): AudioPipeline {
+        /** Used when a recording does not say which microphone source it came from. */
+        const val UNKNOWN_SOURCE = "unknown"
+
+        fun forSampleRate(sampleRateHz: Double, source: String = UNKNOWN_SOURCE): AudioPipeline {
             if (sampleRateHz < MIN_AUDIO_RATE_HZ) {
                 throw InvalidRecordingException(
                     InvalidReason.UNSUPPORTED_RATE, "microphone rate $sampleRateHz Hz is too low",
                 )
             }
             val top = minOf(16000.0, 0.4 * sampleRateHz)
-            return AudioPipeline(sampleRateHz, BandPlan.logSpaced(60.0, top, 16), 8192)
+            return AudioPipeline(sampleRateHz, BandPlan.logSpaced(60.0, top, 16), 8192, source = source)
         }
     }
 }

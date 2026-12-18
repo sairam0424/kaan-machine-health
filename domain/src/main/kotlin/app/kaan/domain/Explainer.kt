@@ -85,6 +85,17 @@ object Explainer {
             genericProblemText(code, lang)
         }
 
+    /**
+     * The problems worth showing: duplicates removed, and no "no machine signal" for a channel whose
+     * input is blocked (the blocked microphone is the real reason, and the better advice).
+     */
+    fun visibleProblems(problems: List<Problem>): List<Problem> {
+        val blocked = problems.filter { it.code == ProblemCode.MICROPHONE_BLOCKED }.map { it.channel }.toSet()
+        return problems
+            .filterNot { it.code == ProblemCode.TOO_QUIET && it.channel in blocked }
+            .distinctBy { it.code to it.channel }
+    }
+
     private fun genericProblemText(code: ProblemCode, lang: Language): String = when (code) {
         ProblemCode.TOO_SHORT -> t(lang,
             "The recording was too short. Keep the phone on the machine for the full time.",
@@ -110,6 +121,9 @@ object Explainer {
         ProblemCode.UNSUPPORTED_DEVICE -> t(lang,
             "This phone's accelerometer or microphone is too slow for Kaan, so it cannot check machines. Trying again will not help.",
             "इस फ़ोन का एक्सेलेरोमीटर या माइक्रोफ़ोन Kaan के लिए बहुत धीमा है, इसलिए यह मशीनें नहीं जाँच सकता। दोबारा कोशिश से कुछ नहीं बदलेगा।")
+        ProblemCode.MICROPHONE_BLOCKED -> t(lang,
+            "The microphone gave no sound at all. It may be muted, covered, or in use by a call or another app. Fix that and try again.",
+            "माइक्रोफ़ोन से बिल्कुल आवाज़ नहीं आई। वह म्यूट, ढका हुआ या किसी कॉल या दूसरे ऐप में इस्तेमाल हो रहा हो सकता है। इसे ठीक करके फिर कोशिश करें।")
         ProblemCode.BASELINE_SETTINGS_CHANGED -> t(lang,
             "The microphone or sensor settings are not the same as when this machine was set up (for example a headset is plugged in). Unplug it and try again, or use \"Learn normal again\".",
             "माइक्रोफ़ोन या सेंसर की सेटिंग वैसी नहीं है जैसी इस मशीन को जोड़ते समय थी (जैसे हेडसेट लगा है)। उसे हटाकर फिर कोशिश करें, या \"सामान्य स्थिति फिर से सिखाएँ\" चुनें।")
