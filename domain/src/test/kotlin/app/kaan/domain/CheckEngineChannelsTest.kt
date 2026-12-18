@@ -68,6 +68,36 @@ class CheckEngineChannelsTest {
     }
 
     @Test
+    fun aDifferentMicrophoneSourceFromTheBaselineIsRefused() {
+        fun input(seed: Long, source: String): RecordingInput {
+            val a = Synth.accel(seed = seed, a1x = 1.0 + 0.03 * seed)
+            return RecordingInput(a.t, a.x, a.y, a.z, Synth.audio(seed), 48000.0, audioSource = source)
+        }
+        var m = newMachine()
+        for (seed in 1L..3L) m = (CheckEngine.run(m, input(seed, "UNPROCESSED"), seed) as CheckOutcome.BaselineAdded).machine
+
+        // The same phone falling back to the processed microphone is a different instrument.
+        val out = assertIs<CheckOutcome.Rejected>(CheckEngine.run(m, input(4, "MIC"), 4L))
+        assertEquals(ProblemCode.BASELINE_SETTINGS_CHANGED, out.problems.single().code)
+        assertEquals(Channel.SOUND, out.problems.single().channel)
+
+        assertIs<CheckOutcome.Scored>(CheckEngine.run(m, input(5, "UNPROCESSED"), 5L))
+    }
+
+    @Test
+    fun aMutedMicrophoneIsNotReportedAsAQuietMachine() {
+        val a = Synth.accel(seed = 6)
+        val muted = RecordingInput(a.t, a.x, a.y, a.z, DoubleArray(48_000 * 30), 48000.0)
+        val out = assertIs<CheckOutcome.Rejected>(CheckEngine.run(newMachine(), muted, 1L))
+        val sound = out.problems.filter { it.channel == Channel.SOUND }.map { it.code }
+        assertTrue(ProblemCode.MICROPHONE_BLOCKED in sound && ProblemCode.TOO_QUIET in sound, sound.toString())
+
+        // The user is told about the microphone, not also that "no machine signal" was found.
+        val shown = Explainer.visibleProblems(out.problems).filter { it.channel == Channel.SOUND }
+        assertEquals(listOf(ProblemCode.MICROPHONE_BLOCKED), shown.map { it.code })
+    }
+
+    @Test
     fun theThresholdsGivenToTheEngineAlsoGovernBaselineAcceptance() {
         val first = assertIs<CheckOutcome.BaselineAdded>(CheckEngine.run(newMachine(), recording(1), 1L)).machine
         val different = recording(2, a1x = 5.0)

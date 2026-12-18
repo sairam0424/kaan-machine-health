@@ -20,6 +20,7 @@ import app.kaan.ui.CheckingScreen
 import app.kaan.ui.LabScreen
 import app.kaan.ui.MachineListScreen
 import app.kaan.ui.MachineScreen
+import app.kaan.ui.Ui
 import app.kaan.ui.ResultScreen
 
 class MainActivity : ComponentActivity() {
@@ -49,7 +50,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun KaanRoot(c: AppController) {
     val view = LocalView.current
-    val recording = c.screen is Screen.Checking || c.lab is LabUi.Recording
+    val recording = c.screen is Screen.Checking || c.labBusy
     // The screen stays on while recording, because sensors stop when the phone locks.
     DisposableEffect(recording) {
         view.keepScreenOn = recording
@@ -58,10 +59,10 @@ fun KaanRoot(c: AppController) {
 
     BackHandler(enabled = c.screen != Screen.MachineList) {
         when (val s = c.screen) {
-            is Screen.Checking -> c.cancelScan()
+            is Screen.Checking -> c.requestCancel()
             is Screen.MachineDetail -> c.open(Screen.MachineList)
             is Screen.Result -> c.open(Screen.MachineDetail(s.id))
-            Screen.Lab -> if (c.lab is LabUi.Recording) c.cancelScan() else c.open(Screen.MachineList)
+            Screen.Lab -> if (c.labBusy) c.requestCancel() else c.open(Screen.MachineList)
             Screen.MachineList -> Unit
         }
     }
@@ -72,6 +73,17 @@ fun KaanRoot(c: AppController) {
         is Screen.Checking -> CheckingScreen(c, s.id, s.phase)
         is Screen.Result -> ResultScreen(c, s.id, s.result)
         Screen.Lab -> LabScreen(c)
+    }
+
+    if (c.cancelPrompt) {
+        val lang = c.language
+        AlertDialog(
+            onDismissRequest = c::keepRecording,
+            title = { Text(Ui.t(lang, "Stop this recording?", "यह रिकॉर्डिंग रोकें?")) },
+            text = { Text(Ui.t(lang, "Nothing will be saved.", "कुछ भी सहेजा नहीं जाएगा।")) },
+            confirmButton = { TextButton(onClick = c::cancelScan) { Text(Ui.t(lang, "Stop", "रोकें")) } },
+            dismissButton = { TextButton(onClick = c::keepRecording) { Text(Ui.t(lang, "Keep recording", "रिकॉर्डिंग जारी रखें")) } },
+        )
     }
 
     // A failed save or delete must be seen, whichever screen the user is on.

@@ -44,7 +44,7 @@ fun LabScreen(c: AppController) {
     var permissionDenied by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val state = c.lab
-    val recording = state is LabUi.Recording
+    val recording = c.labBusy
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionDenied = !granted
@@ -61,7 +61,8 @@ fun LabScreen(c: AppController) {
         TextButton(enabled = !recording, onClick = { c.open(Screen.MachineList) }) { Text("‹ Back") }
         Text("Kaan Lab", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "Hold the phone flat against the machine housing, keep it steady, and record 30 seconds. " +
+            "Tap Record, then put the phone flat against the machine housing and keep it steady. " +
+                "Recording starts after a ${AppController.LAB_PRE_ROLL_SECONDS} second countdown and lasts 30 seconds. " +
                 "The raw data is saved so it can be analysed on a laptop. The screen stays on while recording.",
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -87,7 +88,16 @@ fun LabScreen(c: AppController) {
                     PackageManager.PERMISSION_GRANTED
                 if (granted) c.startLab(label) else permission.launch(Manifest.permission.RECORD_AUDIO)
             },
-        ) { Text(if (recording) "Recording..." else "Record 30 seconds") }
+        ) {
+            Text(
+                when (state) {
+                    is LabUi.GetReady -> "Get ready..."
+                    is LabUi.Recording -> "Recording..."
+                    LabUi.Saving -> "Saving..."
+                    else -> "Record 30 seconds"
+                },
+            )
+        }
 
         if (permissionDenied) {
             Text("Microphone permission is needed to record sound.", color = MaterialTheme.colorScheme.error)
@@ -96,6 +106,10 @@ fun LabScreen(c: AppController) {
 
         when (state) {
             LabUi.Idle -> Unit
+            is LabUi.GetReady -> {
+                Text("Put the phone on the machine now. Recording starts in ${state.secondsLeft} s.", style = MaterialTheme.typography.titleMedium)
+                Text("The phone buzzes when recording starts and ends. Back cancels.", style = MaterialTheme.typography.bodySmall)
+            }
             is LabUi.Recording -> {
                 LinearProgressIndicator(
                     progress = { (state.elapsedMs.toFloat() / state.totalMs).coerceIn(0f, 1f) },
@@ -104,6 +118,7 @@ fun LabScreen(c: AppController) {
                 Text("${state.elapsedMs / 1000} s of ${state.totalMs / 1000} s, ${state.samples} accelerometer samples")
                 Text("Back cancels the recording.", style = MaterialTheme.typography.bodySmall)
             }
+            LabUi.Saving -> Text("Saving the recording to the phone...", style = MaterialTheme.typography.titleMedium)
             is LabUi.Done -> {
                 state.lines.forEach { Text(it, fontFamily = FontFamily.Monospace) }
                 Text("Saved: ${state.folder}", style = MaterialTheme.typography.bodySmall)

@@ -3,7 +3,12 @@ package app.kaan.dsp
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-enum class QualityIssue { TOO_SHORT, TOO_QUIET, UNSTEADY, CLIPPING }
+enum class QualityIssue {
+    TOO_SHORT, TOO_QUIET, UNSTEADY, CLIPPING,
+
+    /** Every sample was exactly zero: the input is muted, taken by a call, or blocked. Reported next to TOO_QUIET. */
+    SILENT_INPUT,
+}
 
 data class Quality(val issues: List<QualityIssue>) {
     val ok: Boolean get() = issues.isEmpty()
@@ -66,10 +71,12 @@ object QualityGate {
         windowRms: DoubleArray,
         clipFraction: Double,
         thresholds: QualityThresholds,
+        allSamplesZero: Boolean = false,
     ): Quality {
         val issues = ArrayList<QualityIssue>()
         if (durationSeconds < thresholds.minSeconds) issues.add(QualityIssue.TOO_SHORT)
         if (rms < thresholds.minRms) issues.add(QualityIssue.TOO_QUIET)
+        if (allSamplesZero) issues.add(QualityIssue.SILENT_INPUT)
         // Steadiness only means something when there is a signal: the variation of a near-zero
         // signal is meaningless and would blame the user's hand for a machine that is simply off.
         if (rms >= thresholds.minRms &&

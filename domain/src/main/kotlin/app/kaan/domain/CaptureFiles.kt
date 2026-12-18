@@ -1,5 +1,6 @@
 package app.kaan.domain
 
+import app.kaan.dsp.AudioPipeline
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -126,6 +127,7 @@ object CaptureFiles {
             z = DoubleArray(data.z.size) { data.z[it].toDouble() },
             pcm = DoubleArray(data.pcm.size) { data.pcm[it] / 32768.0 },
             audioRateHz = data.meta.audioSampleRateHz.toDouble(),
+            audioSource = data.meta.audioSource.ifBlank { AudioPipeline.UNKNOWN_SOURCE },
         )
     }
 }

@@ -1,5 +1,7 @@
 package app.kaan.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +16,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import app.kaan.AppController
 import app.kaan.CheckPhase
 import app.kaan.ResultUi
@@ -58,7 +62,7 @@ fun CheckingScreen(c: AppController, machineId: String, phase: CheckPhase) {
             }
         }
         if (phase !is CheckPhase.Analysing) {
-            OutlinedButton(onClick = { c.cancelScan() }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { c.requestCancel() }, modifier = Modifier.fillMaxWidth()) {
                 Text(Ui.t(lang, "Cancel", "रद्द करें"))
             }
         }
@@ -68,6 +72,7 @@ fun CheckingScreen(c: AppController, machineId: String, phase: CheckPhase) {
 @Composable
 fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
     val lang = c.language
+    val context = LocalContext.current
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -99,7 +104,7 @@ fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
             is ResultUi.Rejected -> {
                 Text(Ui.t(lang, "That check could not be used", "यह जाँच इस्तेमाल नहीं हो सकी"), style = MaterialTheme.typography.headlineMedium)
                 // Say which channel had the problem: the advice for the sound is not the advice for the vibration.
-                result.problems.distinctBy { it.code to it.channel }.forEach { p ->
+                Explainer.visibleProblems(result.problems).forEach { p ->
                     val prefix = p.channel?.let { Explainer.channelName(it, lang) + ": " }.orEmpty()
                     Text(prefix + Explainer.problemText(p.code, lang, p.channel), style = MaterialTheme.typography.bodyLarge)
                 }
@@ -116,7 +121,23 @@ fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
         val retryHelps = result is ResultUi.Failed ||
             (result is ResultUi.Rejected && result.problems.none { it.code == ProblemCode.UNSUPPORTED_DEVICE })
         if (retryHelps) {
-            Button(modifier = Modifier.fillMaxWidth(), onClick = { c.startCheck(machineId) }) {
+            Button(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    // The permission may have been switched off since the last check: ask again where the prompt lives.
+                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        c.startCheck(machineId)
+                    } else {
+                        // A permission that was denied in Settings cannot be asked for again in the app: go there.
+                        c.tell(Ui.t(lang, "The microphone permission is off. Turn it on under Permissions, then come back and start the check.",
+                            "माइक्रोफ़ोन की अनुमति बंद है। अनुमतियाँ में उसे चालू करें, फिर लौटकर जाँच शुरू करें।"))
+                        c.open(Screen.MachineDetail(machineId))
+                        openAppSettings(context)
+                    }
+                },
+            ) {
                 Text(Ui.t(lang, "Try again", "फिर से कोशिश करें"))
             }
         }

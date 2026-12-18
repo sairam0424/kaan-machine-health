@@ -22,6 +22,8 @@ class RecordingInput(
     val z: DoubleArray,
     val pcm: DoubleArray,
     val audioRateHz: Double,
+    /** Which microphone source recorded [pcm]; a baseline is only comparable with the same source. */
+    val audioSource: String = AudioPipeline.UNKNOWN_SOURCE,
 )
 
 enum class ProblemCode {
@@ -35,6 +37,9 @@ enum class ProblemCode {
 
     /** The analysis settings stored with the machine's baseline no longer match this recording (for example another microphone). */
     BASELINE_SETTINGS_CHANGED,
+
+    /** The microphone returned only zeros: it is muted, in use by a call, or blocked. */
+    MICROPHONE_BLOCKED,
 }
 
 data class Problem(val code: ProblemCode, val channel: Channel?, val detail: String)
@@ -192,8 +197,8 @@ object CheckEngine {
     }
 
     private fun audioPipeline(machine: Machine, input: RecordingInput): AudioPipeline {
-        val stored = machine.sound ?: return AudioPipeline.forSampleRate(input.audioRateHz)
-        return AudioPipeline(input.audioRateHz, stored.plan(), stored.segmentLength).also {
+        val stored = machine.sound ?: return AudioPipeline.forSampleRate(input.audioRateHz, input.audioSource)
+        return AudioPipeline(input.audioRateHz, stored.plan(), stored.segmentLength, source = input.audioSource).also {
             if (it.analysisKey != stored.analysisKey) {
                 throw SettingsMismatch(Channel.SOUND, "stored sound settings ${stored.analysisKey} do not match ${it.analysisKey}")
             }
@@ -214,6 +219,7 @@ object CheckEngine {
         QualityIssue.TOO_QUIET -> ProblemCode.TOO_QUIET
         QualityIssue.UNSTEADY -> ProblemCode.UNSTEADY
         QualityIssue.CLIPPING -> ProblemCode.CLIPPING
+        QualityIssue.SILENT_INPUT -> ProblemCode.MICROPHONE_BLOCKED
     }
 
     private fun InvalidReason.toCode(): ProblemCode = when (this) {

@@ -117,6 +117,10 @@ fun MachineScreen(c: AppController, machineId: String) {
                 Text(Ui.t(lang, "Share health record", "स्वास्थ्य रिकॉर्ड साझा करें"))
             }
             HorizontalDivider()
+            if (machine.checks.size >= 2) {
+                Text(Ui.t(lang, "Trend", "रुझान"), style = MaterialTheme.typography.titleMedium)
+                TrendChart(machine.checks, lang)
+            }
             Text(Ui.t(lang, "History", "इतिहास"), style = MaterialTheme.typography.titleMedium)
             machine.checks.takeLast(HISTORY_ROWS).reversed().forEach { r ->
                 Row(
