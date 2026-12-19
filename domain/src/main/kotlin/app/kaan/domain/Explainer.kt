@@ -168,7 +168,7 @@ object Explainer {
     }
 
     /** "12 Dec 2025, 14:05" in English; the Hindi form uses a Hindi month name and the same 24-hour clock. */
-    private fun dateTimeText(epochMs: Long, lang: Language, zone: ZoneId): String {
+    fun dateTimeText(epochMs: Long, lang: Language, zone: ZoneId): String {
         val at = Instant.ofEpochMilli(epochMs).atZone(zone)
         return "${dateText(at, lang, withYear = true)}, ${CLOCK.format(at)}"
     }

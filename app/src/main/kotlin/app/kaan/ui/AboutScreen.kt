@@ -79,8 +79,8 @@ private fun WhatKaanDoes(lang: Language) {
 private fun PrototypeStatus(lang: Language) {
     SectionTitle(Ui.t(lang, "Prototype status", "प्रोटोटाइप की स्थिति"), modifier = Modifier.asHeading())
     BodyCard(
-        Ui.t(lang, "Sensitivity is not yet calibrated on running machines. Kaan has been tested on recordings made on a phone and on a machine-free phone, not on many real machines.",
-            "Kaan कितने छोटे बदलाव पकड़ता है, यह अभी चलती हुई मशीनों पर ठीक से जाँचा नहीं गया है। इसे फ़ोन से बनी रिकॉर्डिंग पर और बिना मशीन वाले फ़ोन पर परखा गया है, बहुत सारी असली मशीनों पर नहीं।"),
+        Ui.t(lang, "Sensitivity is not yet calibrated on running machines. Kaan has been tested on made-up test signals and on a phone lying still. It has not yet been tried on a real running machine.",
+            "Kaan कितने छोटे बदलाव पकड़ता है, यह अभी चलती हुई मशीनों पर ठीक से जाँचा नहीं गया है। इसे बनावटी परीक्षण-संकेतों पर और स्थिर पड़े फ़ोन पर परखा गया है। इसे अभी किसी असली चलती मशीन पर आज़माया नहीं गया है।"),
     )
 }
 

@@ -42,8 +42,11 @@ import app.kaan.ui.theme.KaanTheme
  */
 internal val TRACK_EDGE: Dp = 1.5.dp
 
-/** The ring's digit and caption stop growing past this font scale so 88 sp digits stay inside the ring. */
-private const val RING_MAX_FONT_SCALE = 1.3f
+/**
+ * The ring's digit and caption never grow with the system font: the ring has a fixed size (140 to 220 dp) and its
+ * own spoken description, and at 1.3x the digit and caption were taller than the ring's inner circle on a short phone.
+ */
+private const val RING_MAX_FONT_SCALE = 1.0f
 
 private val STEP_DOT_MIN_SIZE = 40.dp
 private val METER_HEIGHT = 14.dp

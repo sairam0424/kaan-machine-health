@@ -9,11 +9,7 @@ import app.kaan.domain.Language
 import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
 import app.kaan.domain.SampleMachine
-import java.text.DateFormat
-import java.text.SimpleDateFormat
 import java.time.ZoneId
-import java.util.Date
-import java.util.Locale
 
 /** Opens this app's page in system settings, where a denied permission can be granted again. */
 fun openAppSettings(context: Context) {
@@ -41,36 +37,10 @@ object Ui {
     fun ago(thenMs: Long, lang: Language): String =
         Explainer.relativeTime(thenMs, System.currentTimeMillis(), lang, ZoneId.systemDefault())
 
-    // DateFormat is costly to build and not thread-safe; the UI formats on the main thread only.
-    // The locale is part of the key so a language change at runtime is honoured.
-    private var cachedLocale: Locale? = null
-    private var cachedFormat: DateFormat? = null
-
-    private val HINDI_LOCALE: Locale = Locale.forLanguageTag("hi-IN")
-    private val ENGLISH_LOCALE: Locale = Locale.ENGLISH
-
-    /** Day first, 24-hour clock: the same shape as the English old-date text in Explainer ("d MMM yyyy, HH:mm"). */
-    private const val ENGLISH_DATE_TIME_PATTERN = "d MMM yyyy, HH:mm"
-
     /**
-     * The date in the app's own language, never the phone's: a Hindi screen should not show English month
-     * names, and an English screen should not show another script because the phone is set to another language.
-     * English is day first with a 24-hour clock, like the rest of the app; Hindi follows the hi-IN style.
+     * The date and time in the app's own language, never the phone's. English is day first with a 24-hour clock
+     * ("19 Dec 2026, 20:03"); Hindi has Hindi month names and the same clock. One implementation (in the domain,
+     * where it is tested) serves the history list and the shared record, and it reads the phone's time zone each time.
      */
-    fun dateTime(epochMs: Long, lang: Language): String {
-        val locale = if (lang == Language.HI) HINDI_LOCALE else ENGLISH_LOCALE
-        val format = cachedFormat?.takeIf { cachedLocale == locale }
-            ?: newDateTimeFormat(locale).also {
-                cachedLocale = locale
-                cachedFormat = it
-            }
-        return format.format(Date(epochMs))
-    }
-
-    private fun newDateTimeFormat(locale: Locale): DateFormat =
-        if (locale == HINDI_LOCALE) {
-            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
-        } else {
-            SimpleDateFormat(ENGLISH_DATE_TIME_PATTERN, locale)
-        }
+    fun dateTime(epochMs: Long, lang: Language): String = Explainer.dateTimeText(epochMs, lang, ZoneId.systemDefault())
 }

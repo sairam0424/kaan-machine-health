@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -27,11 +26,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -77,6 +79,7 @@ private const val QUIET_HINT_AFTER_MS = 6_000L
  */
 private val QUIET_VIBRATION_LEVEL: Float = LiveLevel.CLEAR_VIBRATION
 
+private const val RING_DIGIT_FRACTION = 0.4f
 private val MIN_RING = 140.dp
 private val MAX_RING = 220.dp
 
@@ -136,12 +139,13 @@ private fun GetReady(phase: CheckPhase.GetReady, lang: Language) {
     SafetyCaution(lang)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         val total = phase.totalSeconds.coerceAtLeast(1)
+        val ring = ringSize(0.22f)
         ProgressRing(
             progress = (total - phase.secondsLeft + 1).toFloat() / total,
-            size = ringSize(0.22f),
+            size = ring,
             description = Ui.t(lang, "Recording starts in ${phase.secondsLeft} seconds", "रिकॉर्डिंग ${phase.secondsLeft} सेकंड में शुरू होगी"),
         ) {
-            Text("${phase.secondsLeft}", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
+            Text("${phase.secondsLeft}", style = ringDigitStyle(ring), color = MaterialTheme.colorScheme.primary)
         }
     }
     Text(
@@ -197,14 +201,15 @@ private fun Recording(phase: CheckPhase.Recording, lang: Language) {
 @Composable
 private fun RecordingRing(phase: CheckPhase.Recording, seconds: Int, totalSeconds: Int, lang: Language) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val ring = ringSize(0.27f)
         ProgressRing(
             progress = (phase.elapsedMs.toFloat() / phase.totalMs).coerceIn(0f, 1f),
             // Sized to the screen: the meters and the hint below must be visible without scrolling, because the phone is pressed on a machine.
-            size = ringSize(0.27f),
+            size = ring,
             description = Ui.t(lang, "Recording: $seconds of $totalSeconds seconds", "रिकॉर्डिंग: $totalSeconds में से $seconds सेकंड"),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$seconds", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
+                Text("$seconds", style = ringDigitStyle(ring), color = MaterialTheme.colorScheme.primary)
                 Text(
                     Ui.t(lang, "of $totalSeconds seconds", "$totalSeconds सेकंड में से"),
                     style = MaterialTheme.typography.bodyMedium,
@@ -668,6 +673,11 @@ private fun Failed(result: ResultUi.Failed, lang: Language) {
         )
     }
 }
+
+/** The ring's digit is sized from the ring, not from the system font, so it stays inside the ring on a short phone. */
+@Composable
+private fun ringDigitStyle(ring: Dp): TextStyle =
+    TextStyle(fontSize = with(LocalDensity.current) { (ring * RING_DIGIT_FRACTION).toSp() }, fontWeight = FontWeight.Bold)
 
 /** A ring sized to the screen: the recording screen has to fit its ring, two meters and a hint on a small phone. */
 @Composable
