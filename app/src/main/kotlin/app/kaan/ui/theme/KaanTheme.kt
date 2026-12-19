@@ -16,6 +16,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -119,20 +120,30 @@ private val DarkKaanColors = KaanColors(
 
 private val LocalKaanColors = staticCompositionLocalOf { LightKaanColors }
 
-/** Type scale sized for hands-busy, sunlit use. Line heights are about 1.5x because Devanagari headroom and conjuncts need it. */
+/**
+ * Keeps the full line height on the first and last line instead of trimming it, so the marks that rise
+ * above the headline and hang below the baseline in Devanagari are not cut.
+ */
+private val DevanagariLineHeight = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+
+/**
+ * Type scale sized for hands-busy, sunlit use. Every headline, title and label line height is at least
+ * 1.5x its font size because Devanagari headroom and conjuncts need it. The display style is digits
+ * only (the countdown), so it keeps a tighter line.
+ */
 private val KaanTypography = Typography(
     displayLarge = TextStyle(fontSize = 88.sp, lineHeight = 96.sp, fontWeight = FontWeight.Bold),
-    headlineLarge = TextStyle(fontSize = 32.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold),
-    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold),
-    headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold),
-    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 18.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
+    headlineLarge = TextStyle(fontSize = 32.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold, lineHeightStyle = DevanagariLineHeight),
+    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight),
+    headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight),
+    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 33.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight),
+    titleMedium = TextStyle(fontSize = 18.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight),
+    titleSmall = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight),
     bodyLarge = TextStyle(fontSize = 18.sp, lineHeight = 28.sp),
     bodyMedium = TextStyle(fontSize = 16.sp, lineHeight = 25.sp),
     bodySmall = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
-    labelLarge = TextStyle(fontSize = 18.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
-    labelMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
+    labelLarge = TextStyle(fontSize = 18.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight),
+    labelMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, lineHeightStyle = DevanagariLineHeight),
     labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
 )
 
