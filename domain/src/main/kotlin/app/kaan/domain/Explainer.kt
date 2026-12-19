@@ -176,7 +176,9 @@ object Explainer {
 
     /** Lines for a one-page health record: the machine, today's result, recent history. */
     fun reportLines(machine: Machine, record: CheckRecord?, lang: Language, zone: ZoneId): List<String> {
-        val formatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH).withZone(zone)
+        // The record is read in the app's language, dates included: a Hindi record with English month names mixes two languages.
+        val locale = if (lang == Language.HI) Locale.forLanguageTag("hi-IN") else Locale.ENGLISH
+        val formatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", locale).withZone(zone)
         val lines = ArrayList<String>()
         lines += t(lang, "Machine health record: ${machine.name}", "मशीन स्वास्थ्य रिकॉर्ड: ${machine.name}")
         machine.nameplate?.let { np ->
@@ -188,6 +190,8 @@ object Explainer {
             lines += formatter.format(Instant.ofEpochMilli(record.atEpochMs))
             lines += e.headline
             lines += e.lines
+            // A record is passed on to a mechanic or a manager without the screen around it, so it carries the same caution.
+            if (record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED) lines += repeatAdvice(lang)
         }
         val recent = machine.checks.takeLast(6).reversed()
         if (recent.isNotEmpty()) {
@@ -199,6 +203,11 @@ object Explainer {
         lines += footer(lang)
         return lines
     }
+
+    /** Said after a result that is not normal: one odd check is not a trend, so repeat before anyone acts. */
+    fun repeatAdvice(lang: Language): String = t(lang,
+        "Not sure? Check again in a few minutes, holding the phone the same way. One odd check is not a trend.",
+        "पक्का नहीं? कुछ मिनट बाद फ़ोन को उसी तरह पकड़कर फिर जाँचें। एक अलग जाँच रुझान नहीं होती।")
 
     fun footer(lang: Language): String = t(lang,
         "Kaan shows what changed, not why. If it keeps changing, ask a mechanic.",

@@ -116,7 +116,8 @@ class ReviewFollowUpTest {
             val record = CheckRecord(1L, CheckStatus.CHANGED, 1.4, notes = listOf(ChangeNote(Channel.VIBRATION, 40.0, 60.0, 9.0)))
             addAll(Explainer.explain(record, Language.HI).lines)
         }.joinToString("\n")
-        assertFalse(all.contains("पंखुड़ी"), "petals, not fan blades")
+        // The stem, not the singular: the wrong word that was removed is the plural, which does not contain the singular. HindiCoverageTest walks every branch.
+        assertFalse(all.contains("पंखुड"), "petals, not fan blades")
         assertFalse(all.contains("सिग्नल"), "reads as mobile-network signal in an offline app")
     }
 }
