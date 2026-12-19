@@ -1,8 +1,11 @@
 package app.kaan.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -16,9 +19,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -28,13 +35,19 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.kaan.ui.levelBar
+import app.kaan.ui.motion.LocalReduceMotion
+import app.kaan.ui.motion.Motion
+import app.kaan.ui.motion.motionSpec
+import app.kaan.ui.motion.rememberDrawIn
 import app.kaan.ui.spoken
 import app.kaan.ui.theme.KaanTheme
+import kotlin.math.abs
 
 /**
  * Width of the outline drawn around every empty track (ring, step dot, meter, change bar). The pale track
@@ -47,6 +60,16 @@ internal val TRACK_EDGE: Dp = 1.5.dp
  * own spoken description, and at 1.3x the digit and caption were taller than the ring's inner circle on a short phone.
  */
 private const val RING_MAX_FONT_SCALE = 1.0f
+
+/** The ring's progress arrives about once a second; a short linear glide turns each jump into a sweep. */
+private const val RING_SMOOTH_MS = 300
+
+/** A step dot fills or empties at the speed of a small state change. */
+private const val STEP_DOT_FILL_MS = Motion.PRESS_OUT_MS
+
+/** A live meter rises almost at once (so a clap is seen) and falls slowly (so the eye can read the peak). */
+private const val METER_ATTACK_MS = 60
+private const val METER_RELEASE_MS = 260
 
 private val STEP_DOT_MIN_SIZE = 40.dp
 private val METER_HEIGHT = 14.dp
@@ -62,20 +85,55 @@ private const val METER_CHECK_BEND_Y = 0.76f
 private const val METER_CHECK_END_X = 0.82f
 private const val METER_CHECK_END_Y = 0.26f
 
-/** The app icon's five sound bars, the middle one amber: the logo, and the picture for empty states. */
+private val MARK_BAR_HEIGHTS = floatArrayOf(0.32f, 0.58f, 0.86f, 0.52f, 0.26f)
+private const val MARK_CENTRE_BAR = 2
+private const val MARK_STAGGER_MS = 60
+private const val MARK_STROKE_FRACTION = 0.1f
+private const val MARK_FIRST_BAR_X = 0.12f
+private const val MARK_BAR_SPACING = 0.19f
+
+/** One linear clock for the whole draw-in: the last bar starts two staggers late and then grows for [Motion.SLOW_MS]. */
+private const val MARK_DRAW_IN_MS = Motion.SLOW_MS + MARK_CENTRE_BAR * MARK_STAGGER_MS
+
+/** Stands in for a draw-in that is already finished, so a still mark needs no animation state. */
+private val FinishedDrawIn: State<Float> = object : State<Float> {
+    override val value: Float = 1f
+}
+
+/**
+ * The app icon's five sound bars, the middle one amber: the logo, and the picture for empty states.
+ * With [animateIn] the bars grow once from the centre bar outward (the centre first, then each pair 60 ms
+ * later); with motion reduced, or by default, the mark is simply there.
+ */
 @Composable
-fun KaanMark(modifier: Modifier = Modifier, size: Dp = 96.dp, bars: Color = MaterialTheme.colorScheme.primary) {
+fun KaanMark(
+    modifier: Modifier = Modifier,
+    size: Dp = 96.dp,
+    bars: Color = MaterialTheme.colorScheme.primary,
+    animateIn: Boolean = false,
+) {
     val accent = KaanTheme.colors.accent
+    val drawIn = if (animateIn) rememberDrawIn(durationMs = MARK_DRAW_IN_MS, easing = LinearEasing) else FinishedDrawIn
     Canvas(modifier.size(size)) {
-        val heights = floatArrayOf(0.32f, 0.58f, 0.86f, 0.52f, 0.26f)
-        val stroke = this.size.width * 0.1f
-        for (i in heights.indices) {
-            val x = this.size.width * (0.12f + 0.19f * i)
-            val half = this.size.height * heights[i] / 2f
+        drawMarkBars(elapsedMs = drawIn.value * MARK_DRAW_IN_MS, bars = bars, accent = accent)
+    }
+}
+
+/** Each bar is scaled vertically about the mid line by its own eased growth, so the round caps grow with it. */
+private fun DrawScope.drawMarkBars(elapsedMs: Float, bars: Color, accent: Color) {
+    val stroke = size.width * MARK_STROKE_FRACTION
+    val midY = size.height / 2f
+    for (i in MARK_BAR_HEIGHTS.indices) {
+        val delayMs = abs(i - MARK_CENTRE_BAR) * MARK_STAGGER_MS
+        val grown = Motion.Enter.transform(((elapsedMs - delayMs) / Motion.SLOW_MS).coerceIn(0f, 1f))
+        if (grown <= 0f) continue
+        val x = size.width * (MARK_FIRST_BAR_X + MARK_BAR_SPACING * i)
+        val half = size.height * MARK_BAR_HEIGHTS[i] / 2f
+        scale(scaleX = 1f, scaleY = grown, pivot = Offset(x, midY)) {
             drawLine(
-                color = if (i == 2) accent else bars,
-                start = Offset(x, this.size.height / 2f - half),
-                end = Offset(x, this.size.height / 2f + half),
+                color = if (i == MARK_CENTRE_BAR) accent else bars,
+                start = Offset(x, midY - half),
+                end = Offset(x, midY + half),
                 strokeWidth = stroke,
                 cap = StrokeCap.Round,
             )
@@ -100,6 +158,11 @@ fun ProgressRing(
     content: @Composable () -> Unit,
 ) {
     val edge = MaterialTheme.colorScheme.outline
+    val sweep = animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = motionSpec<Float>(RING_SMOOTH_MS, LinearEasing),
+        label = "ringProgress",
+    )
     Box(
         modifier = modifier.size(size).then(if (description != null) Modifier.spoken(description) else Modifier),
         contentAlignment = Alignment.Center,
@@ -111,7 +174,7 @@ fun ProgressRing(
             drawArc(track, 0f, 360f, useCenter = false, topLeft = Offset(inset, inset), size = arc, style = Stroke(w))
             drawTrackEdges(edge, trackWidth = w)
             drawArc(
-                color, -90f, 360f * progress.coerceIn(0f, 1f), useCenter = false,
+                color, -90f, 360f * sweep.value.coerceIn(0f, 1f), useCenter = false,
                 topLeft = Offset(inset, inset), size = arc, style = Stroke(w, cap = StrokeCap.Round),
             )
         }
@@ -157,31 +220,57 @@ fun StepDots(done: Int, total: Int, modifier: Modifier = Modifier, description: 
     }
 }
 
-/** One step circle. It grows with large text instead of clipping it; a non-square box becomes a pill. */
+/**
+ * One step circle. It grows with large text instead of clipping it; a non-square box becomes a pill.
+ * Fill, outline and digit ease between empty and filled; the fill and outline are painted in the draw phase.
+ */
 @Composable
 private fun StepDot(number: Int, isFilled: Boolean) {
     val colors = MaterialTheme.colorScheme
+    val spec = motionSpec<Color>(STEP_DOT_FILL_MS)
+    val fill = animateColorAsState(if (isFilled) colors.primary else colors.surfaceVariant, spec, label = "stepDotFill")
+    // Filled, the outline is the fill colour, so it vanishes into it and the filled dot looks as it always did.
+    val outline = animateColorAsState(if (isFilled) colors.primary else colors.outline, spec, label = "stepDotOutline")
+    val digit = animateColorAsState(if (isFilled) colors.onPrimary else colors.onSurfaceVariant, spec, label = "stepDotDigit")
     Box(
         Modifier
             .defaultMinSize(STEP_DOT_MIN_SIZE, STEP_DOT_MIN_SIZE)
             .clip(CircleShape)
-            .background(if (isFilled) colors.primary else colors.surfaceVariant)
-            .then(if (isFilled) Modifier else Modifier.border(TRACK_EDGE, colors.outline, CircleShape)),
+            .drawBehind {
+                drawRect(fill.value)
+                drawPillEdge(outline.value, top = 0f, width = size.width, height = size.height)
+            },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            "$number",
-            style = MaterialTheme.typography.titleMedium,
-            color = if (isFilled) colors.onPrimary else colors.onSurfaceVariant,
-        )
+        StepDotNumber(number, digit)
     }
+}
+
+/** The digit alone reads the animated colour, so only this Text recomposes while a dot changes (Text has no draw-phase colour). */
+@Composable
+private fun StepDotNumber(number: Int, color: State<Color>) {
+    Text("$number", style = MaterialTheme.typography.titleMedium, color = color.value)
+}
+
+/** A [TRACK_EDGE] outline hugging the inside of a pill (a circle when square) that starts at [top] and spans [width] by [height]. */
+private fun DrawScope.drawPillEdge(color: Color, top: Float, width: Float, height: Float) {
+    val edgeWidth = TRACK_EDGE.toPx()
+    val half = edgeWidth / 2f
+    drawRoundRect(
+        color,
+        Offset(half, top + half),
+        Size(width - edgeWidth, height - edgeWidth),
+        CornerRadius(minOf(width, height) / 2f - half),
+        style = Stroke(edgeWidth),
+    )
 }
 
 /**
  * A horizontal level bar from 0 to 1, for the live signal while recording. Level 0 draws empty; any
  * level above 0 shows at least a small sliver. When [markAt] is given, a 2 dp tick at that position
  * (above and below the bar) shows where "enough" starts. The bar is one range-valued item for a screen
- * reader, with [stateDescription] as its spoken state, and is deliberately not a live region.
+ * reader, with [stateDescription] as its spoken state, and is deliberately not a live region. The screen reader
+ * always gets the real [level]; only the drawn fill is smoothed, rising fast and falling slowly like a real meter.
  */
 @Composable
 fun LevelMeter(
@@ -192,6 +281,7 @@ fun LevelMeter(
     stateDescription: String? = null,
 ) {
     val shown = level.coerceIn(0f, 1f)
+    val drawn = rememberMeterLevel(shown)
     val colors = MaterialTheme.colorScheme
     val trackColor = colors.surfaceVariant
     val edgeColor = colors.outline
@@ -199,10 +289,25 @@ fun LevelMeter(
     val totalHeight = if (markAt == null) METER_HEIGHT else METER_HEIGHT + METER_TICK_OVERHANG * 2
     Box(modifier.fillMaxWidth().height(totalHeight).levelBar(shown, stateDescription)) {
         Canvas(Modifier.fillMaxSize()) {
-            drawMeterBar(shown, fill = color, track = trackColor, edge = edgeColor)
+            drawMeterBar(drawn.value, fill = color, track = trackColor, edge = edgeColor)
             if (markAt != null) drawMeterTick(markAt, tickColor)
         }
     }
+}
+
+/** The level to draw: a fast attack when [target] is above it, a slower release when below, and a jump when motion is reduced. */
+@Composable
+private fun rememberMeterLevel(target: Float): State<Float> {
+    val reduce = LocalReduceMotion.current
+    val drawn = remember { Animatable(target) }
+    LaunchedEffect(target, reduce) {
+        when {
+            reduce -> drawn.snapTo(target)
+            target > drawn.value -> drawn.animateTo(target, tween(METER_ATTACK_MS, easing = LinearEasing))
+            else -> drawn.animateTo(target, tween(METER_RELEASE_MS, easing = Motion.Settle))
+        }
+    }
+    return drawn.asState()
 }
 
 /** The track, the fill from the left and the track outline, vertically centred in the canvas. */
@@ -215,15 +320,7 @@ private fun DrawScope.drawMeterBar(level: Float, fill: Color, track: Color, edge
         val fillWidth = minOf(size.width, maxOf(size.width * level, METER_MIN_VISIBLE_FILL.toPx()))
         drawRoundRect(fill, Offset(0f, top), Size(fillWidth, barHeight), radius)
     }
-    val edgeWidth = TRACK_EDGE.toPx()
-    val half = edgeWidth / 2f
-    drawRoundRect(
-        edge,
-        Offset(half, top + half),
-        Size(size.width - edgeWidth, barHeight - edgeWidth),
-        CornerRadius(barHeight / 2f - half),
-        style = Stroke(edgeWidth),
-    )
+    drawPillEdge(edge, top = top, width = size.width, height = barHeight)
 }
 
 /** A full-height vertical tick at [at] (0 to 1 of the width), kept fully inside the canvas. */
