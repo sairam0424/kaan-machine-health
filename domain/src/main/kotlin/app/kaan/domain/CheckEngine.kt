@@ -101,7 +101,7 @@ object CheckEngine {
         if (problems.isNotEmpty()) return CheckOutcome.Rejected(problems)
 
         return if (!machine.baselineComplete) {
-            addBaselineCheck(machine, vibPipeline, audioPipeline, vib, snd, thresholds)
+            addBaselineCheck(machine, vibPipeline, audioPipeline, vib, snd, thresholds, nowEpochMs)
         } else {
             score(machine, vib, snd, nowEpochMs, thresholds, confirm)
         }
@@ -114,6 +114,7 @@ object CheckEngine {
         vib: ChannelResult,
         snd: ChannelResult,
         thresholds: DriftThresholds,
+        nowEpochMs: Long,
     ): CheckOutcome {
         // A baseline check that disagrees strongly with the earlier ones (machine off, a different
         // spot, a different state) must not become part of "normal". The same thresholds apply as when scoring.
@@ -144,7 +145,7 @@ object CheckEngine {
             edgesHz = audioPipeline.plan.edgesHz.toList(),
             vectors = emptyList(),
         )).withVector(snd.profile.bandDb)
-        val updated = machine.copy(vibration = vibBase, sound = soundBase)
+        val updated = machine.copy(vibration = vibBase, sound = soundBase, baselineSinceEpochMs = nowEpochMs)
         return CheckOutcome.BaselineAdded(updated, updated.baselineChecks, BASELINE_CHECKS)
     }
 
@@ -164,7 +165,7 @@ object CheckEngine {
             vibDrift.signalLost && soundDrift.signalLost -> CheckStatus.SIGNAL_LOST
             else -> maxOf(vibDrift.status.toCheck(), soundDrift.status.toCheck())
         }
-        val shown = if (confirm) Confirmation.apply(raw, machine.checks.lastOrNull(), nowEpochMs) else Confirmation.Result(raw, false)
+        val shown = if (confirm) Confirmation.apply(raw, machine.checks.lastOrNull(), nowEpochMs, machine.baselineSinceEpochMs) else Confirmation.Result(raw, false)
         // Only channels that actually changed are listed: ordinary scatter in a quiet channel is not
         // "what changed", and it would hide the case where only the microphone noticed something.
         val notes = (
@@ -177,7 +178,7 @@ object CheckEngine {
             .map { (c, channel) -> ChangeNote(channel, c.lowHz, c.highHz, c.deltaDb) }
         val worst = if (vibDrift.score >= soundDrift.score) vibDrift else soundDrift
         val flat = worst.pattern == DriftPattern.OVERALL_LEVEL
-        val repeated = Confirmation.confirms(machine.checks.lastOrNull(), nowEpochMs)
+        val repeated = Confirmation.confirms(machine.checks.lastOrNull(), nowEpochMs, machine.baselineSinceEpochMs)
 
         val record = CheckRecord(
             atEpochMs = nowEpochMs,
@@ -189,7 +190,7 @@ object CheckEngine {
             notes = notes,
             baselineChecks = machine.baselineChecks,
             awaitingConfirmation = shown.awaitingConfirmation,
-            evidence = EvidenceStrength.levelOf(shown.status, vibDrift.score, soundDrift.score, flat, repeated),
+            evidence = EvidenceStrength.levelOf(shown.status, vibDrift.status != DriftStatus.NORMAL, soundDrift.status != DriftStatus.NORMAL, flat, repeated),
         )
         return CheckOutcome.Scored(machine.copy(checks = machine.checks + record), record, vibDrift, soundDrift)
     }

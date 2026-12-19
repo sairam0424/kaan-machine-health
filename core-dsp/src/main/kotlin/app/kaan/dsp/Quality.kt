@@ -109,8 +109,11 @@ object QualityGate {
         }
         if (clipFraction > thresholds.maxClipFraction) issues.add(QualityIssue.CLIPPING)
         if (disturbedFraction > thresholds.maxDisturbedFraction) issues.add(QualityIssue.DISTURBED)
-        // A recording that is stuck from start to end is "no signal" (TOO_QUIET, SILENT_INPUT), not a dropout.
-        if (flatFraction > thresholds.maxFlatFraction && flatFraction < WHOLLY_FLAT) issues.add(QualityIssue.DROPOUT)
+        // A recording that is stuck from start to end is "no signal" (TOO_QUIET, SILENT_INPUT), not a dropout; and where
+        // there is no signal to speak of (a stopped machine, a still phone) repeated readings say nothing about the sensor.
+        if (flatFraction > thresholds.maxFlatFraction && flatFraction < WHOLLY_FLAT && rms >= thresholds.steadyAboveRms) {
+            issues.add(QualityIssue.DROPOUT)
+        }
         return Quality(issues)
     }
 }

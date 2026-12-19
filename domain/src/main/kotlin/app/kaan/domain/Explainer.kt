@@ -190,8 +190,11 @@ object Explainer {
             lines += formatter.format(Instant.ofEpochMilli(record.atEpochMs))
             lines += e.headline
             lines += e.lines
-            // A record is passed on to a mechanic or a manager without the screen around it, so it carries the same caution.
-            if (record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED) lines += repeatAdvice(lang)
+            // A record is passed on to a mechanic or a manager without the screen around it, so it carries the same evidence
+            // line and the same caution.
+            val flagged = record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED
+            if (flagged) EvidenceStrength.line(record, lang)?.let { lines += it }
+            if (flagged) lines += repeatAdvice(lang)
         }
         val recent = machine.checks.takeLast(6).reversed()
         if (recent.isNotEmpty()) {

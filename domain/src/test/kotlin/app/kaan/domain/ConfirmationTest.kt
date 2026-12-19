@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 class ConfirmationTest {
     private val hour = 60L * 60 * 1000
     private val day = 24 * hour
-    private val now = 10 * day
+    private val now = 100 * day // far enough from zero for a two-week window
 
     private fun record(status: CheckStatus, at: Long) = CheckRecord(at, status, 1.0)
 
@@ -68,7 +68,42 @@ class ConfirmationTest {
         assertEquals(CheckStatus.WATCH, Confirmation.apply(CheckStatus.CHANGED, record(CheckStatus.WATCH, now + hour), now).status)
     }
 
+    @Test
+    fun aWeeklyVisitCanConfirmAPersistentChange() {
+        val r = Confirmation.apply(CheckStatus.CHANGED, record(CheckStatus.WATCH, now - 7 * day), now)
+        assertEquals(CheckStatus.CHANGED, r.status, "a technician who comes once a week must still be able to confirm")
+    }
+
+    @Test
+    fun aFlaggedCheckMadeAgainstAnEarlierBaselineDoesNotConfirm() {
+        val earlier = record(CheckStatus.WATCH, at = 100 * hour)
+        assertFalse(Confirmation.confirms(earlier, nowEpochMs = 101 * hour, baselineSinceEpochMs = 100 * hour + 1))
+        assertTrue(Confirmation.confirms(earlier, nowEpochMs = 101 * hour, baselineSinceEpochMs = 100 * hour))
+        val r = Confirmation.apply(CheckStatus.CHANGED, earlier, 101 * hour, baselineSinceEpochMs = 100 * hour + 1)
+        assertEquals(CheckStatus.WATCH, r.status)
+    }
+
     // ---- through the engine ----
+
+    @Test
+    fun theThirdBaselineCheckRecordsWhenTheBaselineWasCompleted() {
+        assertEquals(10_003L, withBaseline().baselineSinceEpochMs)
+    }
+
+    @Test
+    fun learningNormalAgainStartsTheConfirmationOver() {
+        val first = assertIs<CheckOutcome.Scored>(CheckEngine.run(withBaseline(), recording(90, a1x = 3.5), now))
+        assertEquals(CheckStatus.WATCH, first.record.status)
+
+        // The machine is repaired and taught again; its first strong change afterwards must not borrow the old flag.
+        var m = first.machine.withoutBaseline()
+        for (seed in 1L..3L) m = (CheckEngine.run(m, recording(seed, a1x = 1.0 + 0.03 * seed), now + hour + seed) as CheckOutcome.BaselineAdded).machine
+        val again = assertIs<CheckOutcome.Scored>(CheckEngine.run(m, recording(92, a1x = 3.5), now + 2 * hour))
+        assertEquals(CheckStatus.WATCH, again.record.status)
+        assertTrue(again.record.awaitingConfirmation)
+        assertEquals(EvidenceLevel.LOW, again.record.evidence)
+    }
+
 
     private fun recording(seed: Long, a1x: Double = 1.0): RecordingInput {
         val a = Synth.accel(seed = seed, a1x = a1x)

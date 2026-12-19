@@ -82,7 +82,7 @@ class VibrationPipeline(
         val summed = DoubleArray(spectra[0].psd.size) { k -> spectra.sumOf { it.psd[k] } }
         val spectrum = Spectrum(spectra[0].freqHz, summed)
         // A frozen sensor repeats one reading on every axis at once; judged on the raw readings, before resampling smooths it.
-        val flatFraction = listOf(x, y, z).minOf { Artefacts.flatRunFraction(it, STUCK_RUN_SAMPLES) }
+        val flatFraction = Artefacts.jointFlatRunFraction(STUCK_RUN_SAMPLES, x, y, z)
         val seconds = n / fs
         val gateRms = SignalStats.rms(magnitude)
         val quality = QualityGate.assess(
@@ -117,7 +117,10 @@ class VibrationPipeline(
         /** Length of the windows whose level is compared with their neighbours to find knocks and touches. */
         private const val DISTURBANCE_WINDOW_SECONDS = 0.5
 
-        /** Identical consecutive readings on every axis that count as a frozen sensor. A real accelerometer's noise never repeats this long. */
+        /**
+         * Identical consecutive readings, on all three axes at once, that count as a frozen sensor. One axis alone often
+         * repeats readings on a coarse sensor that sits still; all three together almost never do (see ArtefactsTest).
+         */
         private const val STUCK_RUN_SAMPLES = 8
 
         /** Analysis rates a pipeline can be built for. The same phone must always map to the same one. */

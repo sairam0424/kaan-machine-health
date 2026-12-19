@@ -14,34 +14,34 @@ import kotlin.math.max
 object Artefacts {
     /** Makes the median absolute deviation estimate the standard deviation of Gaussian noise. */
     private const val MAD_TO_SIGMA = 1.4826
-    private const val MIN_NEIGHBOURHOOD = 3
+    private const val MIN_SERIES = 7
 
     /**
-     * Flags the values that sit far from the median of their neighbourhood ([halfWindow] on each side,
-     * shorter at the ends). A value is flagged when it differs from that median by more than
-     * [nSigma] robust standard deviations AND by more than [relativeFloor] of the median itself. The
-     * floor matters: on a very steady series the MAD is close to zero, and without it a harmless wobble
-     * would be flagged. A neighbourhood of fewer than three values flags nothing.
+     * Flags the values that sit far from the median of their neighbourhood ([halfWindow] values on each side). A value
+     * is flagged when it differs from that median by more than [nSigma] robust standard deviations AND by more than
+     * [relativeFloor] of the median itself. The floor matters twice: on a very steady series the MAD is close to zero,
+     * and without it a harmless wobble would be flagged; and a window only matters to a spectrum average when its level
+     * is far from the others (a window 1.5 times its neighbours' level adds about 1% to a 58-window average).
+     *
+     * The neighbourhood is wide so that a disturbance of up to [halfWindow] windows in a row (a spoken phrase, a re-grip)
+     * cannot become the median itself, and the ends of the series are reflected so the first and last windows see a full
+     * neighbourhood too. A series shorter than [MIN_SERIES] flags nothing.
      */
     fun hampelFlags(
         series: DoubleArray,
-        halfWindow: Int = 3,
+        halfWindow: Int = 10,
         nSigma: Double = 3.0,
-        relativeFloor: Double = 0.25,
+        relativeFloor: Double = 0.5,
     ): BooleanArray {
         require(halfWindow >= 1) { "halfWindow must be at least 1" }
+        if (series.size < MIN_SERIES) return BooleanArray(series.size)
+        val neighbourhood = DoubleArray(2 * halfWindow + 1)
         return BooleanArray(series.size) { i ->
-            val from = max(0, i - halfWindow)
-            val to = minOf(series.size - 1, i + halfWindow)
-            if (to - from + 1 < MIN_NEIGHBOURHOOD) {
-                false
-            } else {
-                val neighbourhood = series.copyOfRange(from, to + 1)
-                val median = median(neighbourhood)
-                val mad = median(DoubleArray(neighbourhood.size) { abs(neighbourhood[it] - median) })
-                val limit = max(nSigma * MAD_TO_SIGMA * mad, relativeFloor * abs(median))
-                abs(series[i] - median) > limit
-            }
+            for (k in neighbourhood.indices) neighbourhood[k] = series[reflect(i - halfWindow + k, series.size)]
+            val median = median(neighbourhood)
+            val mad = median(DoubleArray(neighbourhood.size) { abs(neighbourhood[it] - median) })
+            val limit = max(nSigma * MAD_TO_SIGMA * mad, relativeFloor * abs(median))
+            abs(series[i] - median) > limit
         }
     }
 
@@ -56,6 +56,28 @@ object Artefacts {
         var runStart = 0
         for (i in 1..x.size) {
             if (i == x.size || x[i] != x[runStart]) {
+                val length = i - runStart
+                if (length >= minRun) flat += length
+                runStart = i
+            }
+        }
+        return flat.toDouble() / x.size
+    }
+
+    /**
+     * The fraction of samples inside a run of at least [minRun] consecutive samples on which ALL THREE axes repeat their
+     * reading at once: a frozen sensor. Each axis alone repeats readings often on a coarse (10-bit class) accelerometer
+     * that sits still, so one axis repeating means little; all three together almost never happens by chance.
+     */
+    fun jointFlatRunFraction(minRun: Int, x: DoubleArray, y: DoubleArray, z: DoubleArray): Double {
+        require(minRun >= 2) { "minRun must be at least 2" }
+        require(x.size == y.size && y.size == z.size) { "the three axes must have the same length" }
+        if (x.isEmpty()) return 0.0
+        var flat = 0
+        var runStart = 0
+        for (i in 1..x.size) {
+            val ended = i == x.size || x[i] != x[runStart] || y[i] != y[runStart] || z[i] != z[runStart]
+            if (ended) {
                 val length = i - runStart
                 if (length >= minRun) flat += length
                 runStart = i
@@ -99,6 +121,16 @@ object Artefacts {
     /** At least this many Welch segments, and this share of all of them, must stay clean for the average to be trusted. */
     private const val MIN_CLEAN_SEGMENTS = 3
     private const val MIN_CLEAN_SEGMENT_SHARE = 0.5
+
+    /** Mirrors an index that falls outside 0 until [size] back inside, repeating the edge value first (a, a, b, c ...). */
+    private fun reflect(index: Int, size: Int): Int {
+        var i = index
+        while (i < 0 || i >= size) {
+            if (i < 0) i = -i - 1
+            if (i >= size) i = 2 * size - 1 - i
+        }
+        return i
+    }
 
     private fun median(values: DoubleArray): Double {
         val sorted = values.sortedArray()

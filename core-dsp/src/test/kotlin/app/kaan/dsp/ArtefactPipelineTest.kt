@@ -71,6 +71,44 @@ class ArtefactPipelineTest {
         assertTrue(QualityIssue.DROPOUT in long.quality.issues, "issues were ${long.quality.issues}")
     }
 
+    @Test
+    fun aCoarselyQuantisedStillPhoneIsNotCalledFrozen() {
+        // One step of this sensor is 0.038 m/s2 and its noise is about 0.6 of a step: single axes repeat readings a lot.
+        val lsb = 0.038
+        val rnd = Random(21)
+        val n = 12_600
+        fun axis(offset: Double): DoubleArray {
+            var prev = 0.0
+            return DoubleArray(n) {
+                prev = 0.7 * prev + 0.714 * 0.6 * lsb * rnd.nextGaussian()
+                offset + Math.round(prev / lsb) * lsb
+            }
+        }
+        val idle = Synth.Accel(DoubleArray(n) { it / nativeHz }, axis(0.0), axis(0.0), axis(9.81))
+        val result = vibration(idle)
+        assertFalse(QualityIssue.DROPOUT in result.quality.issues, "a still phone must read as no signal, not as a broken sensor: ${result.quality.issues}")
+    }
+
+    @Test
+    fun oneFrozenAxisIsNotAFrozenSensor() {
+        val a = cleanAccel()
+        val x = a.x.copyOf()
+        for (i in 6000 until 6840) x[i] = x[6000]
+        val result = vibration(Synth.Accel(a.t, x, a.y, a.z))
+        assertFalse(QualityIssue.DROPOUT in result.quality.issues, "issues were ${result.quality.issues}")
+    }
+
+    @Test
+    fun aMachineWithAGentlePulsingLevelStillPassesTheGate() {
+        // Level swings 30% once a second: the half-second windows differ, but nothing is a knock.
+        val a = cleanAccel()
+        fun pulse(i: Int) = 1.0 + 0.3 * kotlin.math.sin(2.0 * Math.PI * 1.0 * a.t[i] + 0.4)
+        val pulsing = Synth.Accel(a.t, DoubleArray(a.x.size) { a.x[it] * pulse(it) }, DoubleArray(a.x.size) { a.y[it] * pulse(it) },
+            DoubleArray(a.x.size) { 9.81 + (a.z[it] - 9.81) * pulse(it) })
+        val result = vibration(pulsing)
+        assertTrue(result.quality.ok, "a pulsing machine must not be refused: ${result.quality.issues}")
+    }
+
     private val audioRate = 48_000.0
     private val audioWindow = 12_000 // 0.25 s
     private val audioTrim = 24_000 // the pipeline drops the first 0.5 s
@@ -94,6 +132,16 @@ class ArtefactPipelineTest {
         assertTrue(shouted.quality.ok, "a short shout must not make the check fail: ${shouted.quality.issues}")
         val error = maxBandErrorDb(clean, shouted)
         assertTrue(error < 3.0, "the shout moved a band by $error dB")
+    }
+
+    @Test
+    fun aSecondOfTalkingDoesNotMoveTheSoundProfile() {
+        // Four 0.25 s windows in a row: a spoken phrase, longer than a short reference could see past.
+        val clean = audioPipeline().process(cleanAudio())
+        val talked = audioPipeline().process(loudBurst(cleanAudio(), from = 12 * 48_000, length = 48_000, amplitude = 0.1))
+        assertTrue(talked.quality.ok, "a second of talking must not fail the check: ${talked.quality.issues}")
+        val error = maxBandErrorDb(clean, talked)
+        assertTrue(error < 3.0, "the talking moved a band by $error dB")
     }
 
     @Test

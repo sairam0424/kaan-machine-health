@@ -12,8 +12,8 @@ import kotlin.test.assertTrue
 class EvidenceStrengthTest {
     private fun level(
         status: CheckStatus = CheckStatus.WATCH,
-        vibration: Double = 0.9,
-        sound: Double = 0.1,
+        vibration: Boolean = true,
+        sound: Boolean = false,
         flat: Boolean = false,
         repeated: Boolean = true,
     ) = EvidenceStrength.levelOf(status, vibration, sound, flat, repeated)
@@ -29,31 +29,28 @@ class EvidenceStrengthTest {
     @Test
     fun aFirstFlaggedCheckIsLowEvidenceHoweverStrongItLooks() {
         assertEquals(EvidenceLevel.LOW, level(repeated = false))
-        assertEquals(EvidenceLevel.LOW, level(status = CheckStatus.CHANGED, vibration = 2.0, sound = 2.0, repeated = false))
+        assertEquals(EvidenceLevel.LOW, level(status = CheckStatus.CHANGED, vibration = true, sound = true, repeated = false))
     }
 
     @Test
     fun aRepeatedChangeSeenByOneChannelIsMedium() {
-        assertEquals(EvidenceLevel.MEDIUM, level(vibration = 1.2, sound = 0.1))
-        assertEquals(EvidenceLevel.MEDIUM, level(vibration = 0.1, sound = 1.2))
+        assertEquals(EvidenceLevel.MEDIUM, level(vibration = true, sound = false))
+        assertEquals(EvidenceLevel.MEDIUM, level(vibration = false, sound = true))
     }
 
     @Test
     fun aRepeatedChangeSeenByBothChannelsIsHighUnlessEverythingMovedTogether() {
-        assertEquals(EvidenceLevel.HIGH, level(vibration = 1.0, sound = 0.8))
-        assertEquals(EvidenceLevel.MEDIUM, level(vibration = 1.0, sound = 0.8, flat = true))
-    }
-
-    @Test
-    fun aChannelCountsAsFlaggedFromTheWatchLineUp() {
-        assertEquals(EvidenceLevel.MEDIUM, level(vibration = 1.0, sound = EvidenceStrength.FLAGGED_SCORE - 0.01))
-        assertEquals(EvidenceLevel.HIGH, level(vibration = 1.0, sound = EvidenceStrength.FLAGGED_SCORE))
+        assertEquals(EvidenceLevel.HIGH, level(vibration = true, sound = true))
+        assertEquals(EvidenceLevel.MEDIUM, level(vibration = true, sound = true, flat = true))
     }
 
     // ---- the words ----
 
-    private fun record(evidence: EvidenceLevel?, score: Double = 1.34, status: CheckStatus = CheckStatus.CHANGED, flat: Boolean = false) =
-        CheckRecord(1L, status, score, vibrationScore = score, soundScore = 0.2, flatChange = flat, evidence = evidence)
+    private fun record(evidence: EvidenceLevel?, status: CheckStatus = CheckStatus.CHANGED, flat: Boolean = false) =
+        CheckRecord(1L, status, 1.34, vibrationScore = 1.34, soundScore = 0.2, flatChange = flat, evidence = evidence)
+
+    private fun line(level: EvidenceLevel, lang: Language, flat: Boolean = false) =
+        assertNotNull(EvidenceStrength.line(record(level, flat = flat), lang))
 
     @Test
     fun noLineIsGivenWhenThereIsNoEvidenceLevel() {
@@ -61,38 +58,50 @@ class EvidenceStrengthTest {
     }
 
     @Test
-    fun theLineNamesTheLevelAndHowFarPastTheClearlyDifferentLineTheCheckIs() {
-        val low = assertNotNull(EvidenceStrength.line(record(EvidenceLevel.LOW), Language.EN))
-        val medium = assertNotNull(EvidenceStrength.line(record(EvidenceLevel.MEDIUM), Language.EN))
-        val high = assertNotNull(EvidenceStrength.line(record(EvidenceLevel.HIGH), Language.EN))
-        assertTrue(low.startsWith("Evidence: low"), low)
-        assertTrue(medium.startsWith("Evidence: medium"), medium)
-        assertTrue(high.startsWith("Evidence: strong"), high)
-        for (line in listOf(low, medium, high)) assertTrue("1.3" in line, "the number comes with the word: $line")
+    fun theLineSaysWhatTheEvidenceIsFor() {
+        assertTrue(line(EvidenceLevel.LOW, Language.EN).startsWith("Evidence that it changed: low"), line(EvidenceLevel.LOW, Language.EN))
+        assertTrue(line(EvidenceLevel.MEDIUM, Language.EN).startsWith("Evidence that it changed: medium"))
+        assertTrue(line(EvidenceLevel.HIGH, Language.EN).startsWith("Evidence that it changed: strong"))
     }
 
     @Test
-    fun theLineNeverPresentsItselfAsAProbability() {
-        for (lang in Language.values()) for (level in EvidenceLevel.values()) for (flat in listOf(false, true)) {
-            val line = assertNotNull(EvidenceStrength.line(record(level, flat = flat), lang))
-            assertFalse('%' in line, "a percentage would read as a probability: $line")
-            assertFalse(Regex("(?i)probab|chance|likel|sure that").containsMatchIn(line), line)
-        }
+    fun theLineStatesHowManyChecksAgree() {
+        assertTrue("No earlier check agrees" in line(EvidenceLevel.LOW, Language.EN))
+        assertTrue("2 checks in a row" in line(EvidenceLevel.MEDIUM, Language.EN))
+        assertTrue("2 checks in a row" in line(EvidenceLevel.HIGH, Language.EN))
+        assertTrue("both vibration and sound" in line(EvidenceLevel.HIGH, Language.EN))
     }
 
     @Test
     fun aMediumLineSaysWhyItIsNotStrong() {
-        val oneChannel = assertNotNull(EvidenceStrength.line(record(EvidenceLevel.MEDIUM), Language.EN))
-        val together = assertNotNull(EvidenceStrength.line(record(EvidenceLevel.MEDIUM, flat = true), Language.EN))
-        assertTrue("only one of vibration and sound" in oneChannel, oneChannel)
-        assertTrue("moved together" in together, together)
+        assertTrue("only one of vibration and sound" in line(EvidenceLevel.MEDIUM, Language.EN))
+        assertTrue("moved together" in line(EvidenceLevel.MEDIUM, Language.EN, flat = true))
     }
 
     @Test
-    fun theHindiLineIsInHindiAndKeepsTheNumberWithADot() {
-        val line = assertNotNull(EvidenceStrength.line(record(EvidenceLevel.HIGH), Language.HI))
+    fun theLineNeverCarriesASeverityMultiplierThatCouldContradictTheHeadline() {
+        // The headline of a first strong change is "A little different"; a number above the clearly-different line beside it would contradict it.
+        for (lang in Language.values()) for (level in EvidenceLevel.values()) {
+            assertFalse(Regex("\\d+\\.\\d").containsMatchIn(line(level, lang)), line(level, lang))
+        }
+    }
+
+    @Test
+    fun theLineNeverPresentsItselfAsAProbability() {
+        val hindiProbabilityWords = Regex("संभावना|संभव|प्रतिशत|शायद|ज़रूर|पक्का")
+        for (lang in Language.values()) for (level in EvidenceLevel.values()) for (flat in listOf(false, true)) {
+            val line = line(level, lang, flat)
+            assertFalse('%' in line, "a percentage would read as a probability: $line")
+            assertFalse(Regex("(?i)probab|chance|likel|sure that|certain").containsMatchIn(line), line)
+            assertFalse(hindiProbabilityWords.containsMatchIn(line), line)
+        }
+    }
+
+    @Test
+    fun theHindiLineIsInHindiAndKeepsTheNumberOfChecks() {
+        val line = line(EvidenceLevel.HIGH, Language.HI)
         assertTrue(line.any { it in 'ऀ'..'ॿ' }, line)
-        assertTrue("1.3" in line, line)
+        assertTrue("2" in line, line)
     }
 
     // ---- through the engine ----
@@ -116,6 +125,14 @@ class EvidenceStrengthTest {
         assertEquals(EvidenceLevel.LOW, first.record.evidence)
         val second = assertIs<CheckOutcome.Scored>(CheckEngine.run(first.machine, recording(91, a1x = 3.5, worn = true), 101 * hour))
         assertEquals(EvidenceLevel.HIGH, second.record.evidence)
+    }
+
+    @Test
+    fun aChangeOnOneChannelThatRepeatsIsMedium() {
+        val hour = 60L * 60 * 1000
+        val first = assertIs<CheckOutcome.Scored>(CheckEngine.run(withBaseline(), recording(90, a1x = 3.5), 100 * hour))
+        val second = assertIs<CheckOutcome.Scored>(CheckEngine.run(first.machine, recording(91, a1x = 3.5), 101 * hour))
+        assertEquals(EvidenceLevel.MEDIUM, second.record.evidence)
     }
 
     @Test
