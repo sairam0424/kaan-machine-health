@@ -34,6 +34,7 @@ import app.kaan.domain.Explainer
 import app.kaan.domain.Language
 import app.kaan.domain.Machine
 import app.kaan.ui.components.ChangeBars
+import app.kaan.ui.components.ExampleChip
 import app.kaan.ui.components.KCard
 import app.kaan.ui.components.MenuAction
 import app.kaan.ui.components.PlacementIllustration
@@ -67,7 +68,9 @@ fun MachineScreen(c: AppController, machineId: String) {
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionDenied = !granted
-        if (granted) c.startCheck(machineId)
+        // The user is still holding the phone to tap Allow, so a countdown must not start by itself:
+        // say what to do next and wait for the next tap.
+        if (granted) c.tell(micOnMessage(machine, c.language))
     }
 
     // The microphone is asked for here, at the moment it is needed, not when the app opens.
@@ -76,29 +79,18 @@ fun MachineScreen(c: AppController, machineId: String) {
         if (ok) c.startCheck(machineId) else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    val menu = buildList {
-        if (!machine.isSample && machine.baselineChecks > 0) {
-            add(MenuAction(Ui.t(lang, "Learn normal again", "सामान्य स्थिति फिर से सिखाएँ")) { confirmRelearn = true })
-        }
-        if (!machine.isSample && machine.checks.isNotEmpty()) {
-            add(MenuAction(Ui.t(lang, "Share health record", "स्वास्थ्य रिकॉर्ड साझा करें")) { c.shareReport(machineId) })
-        }
-        add(MenuAction(Ui.t(lang, "Delete this machine", "यह मशीन हटाएँ"), destructive = true) { confirmDelete = true })
-    }
-
     ScreenFrame(
         title = Ui.t(lang, "Machine", "मशीन"),
         lang = lang,
         onToggleLanguage = c::toggleLanguage,
         onBack = { c.open(Screen.MachineList) },
         backLabel = Ui.t(lang, "Back to machines", "मशीनों की सूची पर वापस"),
-        menu = menu,
+        menu = machineMenu(c, machine, lang, onRelearn = { confirmRelearn = true }, onDelete = { confirmDelete = true }),
         bottomBar = {
             when {
                 machine.isSample -> PrimaryButton(Ui.t(lang, "Add your own machine", "अपनी मशीन जोड़ें"), onClick = { c.open(Screen.MachineList) })
                 !machine.baselineComplete -> PrimaryButton(
-                    Ui.t(lang, "Record healthy check ${machine.baselineChecks + 1} of ${CheckEngine.BASELINE_CHECKS}",
-                        "सही जाँच ${machine.baselineChecks + 1} / ${CheckEngine.BASELINE_CHECKS} रिकॉर्ड करें"),
+                    recordNormalLabel(machine, lang),
                     onClick = ::begin,
                 )
                 else -> PrimaryButton(Ui.t(lang, "Check now (30 seconds)", "अभी जाँचें (30 सेकंड)"), onClick = ::begin)
@@ -115,6 +107,8 @@ fun MachineScreen(c: AppController, machineId: String) {
             )
         }
 
+        // First, where it cannot be missed: the record button is at the bottom and this is why it seemed to do nothing.
+        if (permissionDenied) PermissionNeeded(lang) { openAppSettings(context) }
         if (machine.isSample) SampleBanner(lang)
 
         if (!machine.baselineComplete) {
@@ -122,8 +116,6 @@ fun MachineScreen(c: AppController, machineId: String) {
         } else {
             LatestResult(machine, lang)
         }
-
-        if (permissionDenied) PermissionNeeded(lang) { openAppSettings(context) }
 
         if (machine.checks.size >= 2) {
             SectionTitle(Ui.t(lang, "Trend", "रुझान"))
@@ -138,8 +130,8 @@ fun MachineScreen(c: AppController, machineId: String) {
             title = { Text(Ui.t(lang, "Learn normal again?", "सामान्य स्थिति फिर से सिखाएँ?"), style = MaterialTheme.typography.headlineSmall) },
             text = {
                 Text(
-                    Ui.t(lang, "Use this after a repair or if the first checks were taken in a different state. The history is kept; Kaan will ask for ${CheckEngine.BASELINE_CHECKS} new healthy checks.",
-                        "मरम्मत के बाद या पहली जाँचें किसी और स्थिति में ली गई हों तो यह करें। इतिहास बना रहेगा; Kaan ${CheckEngine.BASELINE_CHECKS} नई सही जाँचें माँगेगा।"),
+                    Ui.t(lang, "Use this after a repair or if the first checks were taken in a different state. The history is kept; Kaan will ask for ${CheckEngine.BASELINE_CHECKS} new normal checks.",
+                        "मरम्मत के बाद या पहली जाँचें किसी और स्थिति में ली गई हों तो यह करें। इतिहास बना रहेगा; Kaan ${CheckEngine.BASELINE_CHECKS} नई सामान्य जाँचें माँगेगा।"),
                     style = MaterialTheme.typography.bodyLarge,
                 )
             },
@@ -157,67 +149,128 @@ fun MachineScreen(c: AppController, machineId: String) {
     }
 
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(Ui.t(lang, "Delete ${machine.name}?", "${machine.name} हटाएँ?"), style = MaterialTheme.typography.headlineSmall) },
-            text = {
-                Text(
-                    Ui.t(lang, "Its baseline and history will be removed from this phone.", "इसकी बेसलाइन और इतिहास इस फ़ोन से हट जाएँगे।"),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { confirmDelete = false; c.deleteMachine(machineId) }, modifier = Modifier.heightIn(min = Dimens.touch)) {
-                    Text(Ui.t(lang, "Delete", "हटाएँ"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }, modifier = Modifier.heightIn(min = Dimens.touch)) {
-                    Text(Ui.t(lang, "Cancel", "रद्द करें"), style = MaterialTheme.typography.labelLarge)
-                }
-            },
+        DeleteDialog(
+            machine = machine,
+            lang = lang,
+            onConfirm = { confirmDelete = false; c.deleteMachine(machineId) },
+            onDismiss = { confirmDelete = false },
         )
     }
 }
 
-/** Says, on the screen itself, that this machine is made-up data. Nobody should mistake it for a recording. */
+/** The three-dot menu. Delete comes last and is marked destructive. */
+private fun machineMenu(c: AppController, machine: Machine, lang: Language, onRelearn: () -> Unit, onDelete: () -> Unit): List<MenuAction> = buildList {
+    if (!machine.isSample && machine.baselineChecks > 0) {
+        add(MenuAction(Ui.t(lang, "Learn normal again", "सामान्य स्थिति फिर से सिखाएँ"), onClick = onRelearn))
+    }
+    if (!machine.isSample && machine.checks.isNotEmpty()) {
+        add(MenuAction(Ui.t(lang, "Share check record", "जाँच का रिकॉर्ड साझा करें")) { c.shareReport(machine.id) })
+    }
+    add(MenuAction(Ui.t(lang, "About and limits", "जानकारी और सीमाएँ")) { c.open(Screen.About) })
+    add(MenuAction(Ui.t(lang, "Delete this machine", "यह मशीन हटाएँ"), destructive = true, onClick = onDelete))
+}
+
+/** The label of the one button while Kaan is still learning this machine's normal. Also used to tell the user which button to tap. */
+private fun recordNormalLabel(machine: Machine, lang: Language): String {
+    val next = machine.baselineChecks + 1
+    return Ui.t(
+        lang,
+        "Record normal check $next of ${CheckEngine.BASELINE_CHECKS}",
+        "सामान्य जाँच $next / ${CheckEngine.BASELINE_CHECKS} रिकॉर्ड करें",
+    )
+}
+
+/** Shown after the microphone is allowed for the first time: names the button to tap once the phone is in place. */
+private fun micOnMessage(machine: Machine, lang: Language): String {
+    val button = if (machine.baselineComplete) Ui.t(lang, "Check now", "अभी जाँचें") else recordNormalLabel(machine, lang)
+    return Ui.t(
+        lang,
+        "Microphone is on. Place the phone on the machine, then tap $button.",
+        "माइक्रोफ़ोन चालू है। फ़ोन को मशीन पर रखें, फिर $button दबाएँ।",
+    )
+}
+
+@Composable
+private fun DeleteDialog(machine: Machine, lang: Language, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(Ui.t(lang, "Delete ${machine.name}?", "${machine.name} हटाएँ?"), style = MaterialTheme.typography.headlineSmall) },
+        text = {
+            Text(
+                Ui.t(lang, "Its learned normal and its history will be removed from this phone.", "इसकी सीखी हुई सामान्य स्थिति और इतिहास इस फ़ोन से हट जाएँगे।"),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = Dimens.touch)) {
+                Text(Ui.t(lang, "Delete", "हटाएँ"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = Dimens.touch)) {
+                Text(Ui.t(lang, "Cancel", "रद्द करें"), style = MaterialTheme.typography.labelLarge)
+            }
+        },
+    )
+}
+
+/**
+ * Says, on the screen itself, that this machine is made-up data, in one line: an outlined EXAMPLE chip
+ * and a short sentence. It is neutral on purpose, with no status shape or status colour, so nobody
+ * mistakes it for a recording. A screen reader says the whole line as one item.
+ */
 @Composable
 private fun SampleBanner(lang: Language) {
-    KCard(container = MaterialTheme.colorScheme.primaryContainer) {
-        Text(
-            Ui.t(lang, "Example data, not a real machine", "उदाहरण का डेटा, असली मशीन नहीं"),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-        )
-        Text(
-            Ui.t(lang, "This shows how Kaan reports a machine that slowly drifts away from its normal. Nothing here was recorded.",
-                "यह दिखाता है कि अपनी सामान्य स्थिति से धीरे-धीरे दूर जाती मशीन की रिपोर्ट Kaan कैसे देता है। यहाँ कुछ भी रिकॉर्ड नहीं किया गया।"),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-        )
+    KCard {
+        Row(
+            modifier = Modifier.fillMaxWidth().mergedRow(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ExampleChip(lang)
+            Text(
+                Ui.t(lang, "Example data. It cannot be checked.", "उदाहरण का डेटा। इसकी जाँच नहीं हो सकती।"),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
 /** Before the baseline is complete: where the machine is in learning its normal, and how to take a good check. */
 @Composable
 private fun LearningCard(machine: Machine, lang: Language) {
+    val total = CheckEngine.BASELINE_CHECKS
     KCard {
         Text(
             Ui.t(lang, "Teaching Kaan this machine's normal", "Kaan को इस मशीन की सामान्य स्थिति सिखा रहे हैं"),
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        StepDots(done = machine.baselineChecks, total = CheckEngine.BASELINE_CHECKS)
+        StepDots(
+            done = machine.baselineChecks,
+            total = total,
+            description = Ui.t(lang, "Check ${machine.baselineChecks + 1} of $total", "जाँच ${machine.baselineChecks + 1} / $total"),
+        )
         Text(
-            Ui.t(lang, "${machine.baselineChecks} of ${CheckEngine.BASELINE_CHECKS} healthy checks done. Kaan starts telling you about changes after ${CheckEngine.BASELINE_CHECKS}.",
-                "${CheckEngine.BASELINE_CHECKS} में से ${machine.baselineChecks} सही जाँचें हो चुकीं। ${CheckEngine.BASELINE_CHECKS} के बाद Kaan बदलाव बताना शुरू करेगा।"),
+            Ui.t(lang, "${machine.baselineChecks} of $total normal checks done.",
+                "$total में से ${machine.baselineChecks} सामान्य जाँचें हो चुकीं।"),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            Ui.t(lang, "3 quick checks, about 2 minutes. After the third, Kaan can answer.",
+                "3 छोटी जाँचें, करीब 2 मिनट। तीसरी के बाद Kaan जवाब दे सकेगा।"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
         )
         PlacementIllustration(
             description = Ui.t(lang, "A phone lying flat on the body of a machine.", "मशीन की बॉडी पर सपाट रखा हुआ फ़ोन।"),
         )
-        Tip(Ui.t(lang, "Do this while the machine runs normally.", "यह तब करें जब मशीन सामान्य रूप से चल रही हो।"))
+        // This sentence stays here, in the app, and not in Explainer: the domain test forbids the word 'fault' there.
+        Tip(Ui.t(lang, "Do this only when the machine sounds and feels as it usually does. If it was already faulty, Kaan cannot tell.",
+            "यह तभी करें जब मशीन की आवाज़ और कंपन वैसे ही हों जैसे आम तौर पर रहते हैं। अगर उसमें पहले से कोई गड़बड़ी थी, तो Kaan यह नहीं बता सकता।"))
         Tip(Ui.t(lang, "Press the phone flat on the body. Mark the exact spot with tape and use it every time.",
             "फ़ोन को बॉडी पर सपाट दबाएँ। सही जगह टेप से निशान लगाएँ और हर बार वही जगह इस्तेमाल करें।"))
         Tip(Ui.t(lang, "Hold it steady for 30 seconds. The phone buzzes when recording starts and ends.",
@@ -225,7 +278,7 @@ private fun LearningCard(machine: Machine, lang: Language) {
         Text(
             Ui.t(lang, "Kaan listens with the microphone and feels with the motion sensor. Everything is analysed on this phone. The app has no internet access, and ordinary checks keep no sound recording.",
                 "Kaan माइक्रोफ़ोन से सुनता और मोशन सेंसर से महसूस करता है। सब कुछ इसी फ़ोन पर जाँचा जाता है। ऐप में इंटरनेट नहीं है, और आम जाँचों में आवाज़ की रिकॉर्डिंग नहीं रखी जाती।"),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -259,26 +312,28 @@ private fun LatestResult(machine: Machine, lang: Language) {
         }
         return
     }
+    val ago = Ui.ago(last.atEpochMs, lang)
     StatusHero(
         status = last.status,
         lang = lang,
         headline = Explainer.statusLabel(last.status, lang),
-        detail = Ui.t(lang, "Checked ", "जाँच: ") + Ui.ago(last.atEpochMs, lang),
+        detail = Ui.t(lang, "Checked $ago", "$ago जाँची गई"),
     )
     if (last.status == CheckStatus.WATCH || last.status == CheckStatus.CHANGED) {
         SectionTitle(Ui.t(lang, "What changed", "क्या बदला"))
         KCard { ChangeBars(last.notes, lang) }
         Text(
             Explainer.footer(lang),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
+/** A polite live region: the card appears only after a tap, so a screen reader must say it without being asked. */
 @Composable
 private fun PermissionNeeded(lang: Language, onOpenSettings: () -> Unit) {
-    KCard(container = MaterialTheme.colorScheme.errorContainer) {
+    KCard(modifier = Modifier.announce(), container = MaterialTheme.colorScheme.errorContainer) {
         Text(
             Ui.t(lang, "Kaan needs the microphone to listen to the machine. Turn it on under Permissions, then try again.",
                 "मशीन की आवाज़ सुनने के लिए Kaan को माइक्रोफ़ोन चाहिए। अनुमतियाँ में उसे चालू करें, फिर दोबारा कोशिश करें।"),
@@ -294,8 +349,9 @@ private fun History(machine: Machine, lang: Language) {
     SectionTitle(Ui.t(lang, "History", "इतिहास"))
     KCard {
         machine.checks.takeLast(HISTORY_ROWS).reversed().forEach { r ->
+            // One item per check (word and date together), so 30 rows are 30 swipes and not 60.
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 2.dp).mergedRow(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
