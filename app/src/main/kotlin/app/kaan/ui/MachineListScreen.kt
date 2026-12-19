@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,6 +71,7 @@ import app.kaan.ui.components.ScreenFrame
 import app.kaan.ui.components.SectionTitle
 import app.kaan.ui.components.StatusPill
 import app.kaan.ui.components.TextAction
+import app.kaan.ui.motion.enterRise
 import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.StatusGlyph
 
@@ -80,6 +82,17 @@ private val CHOICE_TICK_SIZE = 16.dp
 private val CHOICE_TICK_INSET = 4.dp
 private val CHOICE_LABEL_PADDING = 8.dp
 private val STEP_CIRCLE_MIN_SIZE = 40.dp
+
+/**
+ * Entrance order, top to bottom. With machines, the summary is first and each card follows it by its place in the
+ * list. On first run the hero comes first, then the steps one after another, then the closing note and the sample
+ * button together: four steps in all, so the whole screen is in within about 370 ms.
+ */
+private const val SUMMARY_RISE_INDEX = 0
+private const val SUMMARY_RISE_KEY = "summary"
+private const val HERO_RISE_INDEX = 0
+private const val FIRST_STEP_RISE_INDEX = 1
+private const val LAST_FIRST_RUN_RISE_INDEX = 3
 
 /** Home order, most in need first. The example machine is always last. */
 private const val RANK_CHANGED = 0
@@ -127,7 +140,9 @@ fun MachineListScreen(c: AppController) {
             // Pinned here, not at the end of the list: with no machine at hand it is the only way in, so it must
             // be visible at every screen height and text size.
             if (machines.none { it.isSample }) {
-                TextAction(Ui.t(lang, "See a sample machine", "सैंपल मशीन देखें"), onClick = c::openSample)
+                // On first run it arrives with the last of the blocks above it; with machines on file it is just there.
+                val entrance = if (machines.isEmpty()) Modifier.enterRise(LAST_FIRST_RUN_RISE_INDEX) else Modifier
+                TextAction(Ui.t(lang, "See a sample machine", "सैंपल मशीन देखें"), onClick = c::openSample, modifier = entrance)
             }
         },
     ) {
@@ -164,13 +179,20 @@ private fun unreadableMessage(count: Int, lang: Language): String = if (count ==
     Ui.t(lang, "$count saved machine files could not be read.", "$count सहेजी गई मशीन फ़ाइलें पढ़ी नहीं जा सकीं।")
 }
 
-/** The summary line, then every machine in the order of need. */
+/** The summary line, then every machine in the order of need. Each builds in once, from the top, when first shown. */
 @Composable
 private fun MachineList(c: AppController, machines: List<Machine>, lang: Language) {
     val ordered = remember(machines) { sortMachinesForHome(machines) }
-    Summary(machines, lang)
+    Summary(machines, lang, Modifier.enterRise(index = SUMMARY_RISE_INDEX, key = SUMMARY_RISE_KEY))
     // The example is rebuilt each time it is opened, so it never ages into a stale, real-looking log.
-    ordered.forEach { m -> MachineCard(m, lang) { if (m.isSample) c.openSample() else c.open(Screen.MachineDetail(m.id)) } }
+    ordered.forEachIndexed { position, m ->
+        // key(id) moves a card's own state with it when the order changes, so a reorder never replays an entrance.
+        key(m.id) {
+            MachineCard(m, lang, Modifier.enterRise(index = position + 1, key = m.id)) {
+                if (m.isSample) c.openSample() else c.open(Screen.MachineDetail(m.id))
+            }
+        }
+    }
 }
 
 /**
@@ -219,10 +241,10 @@ internal fun worstFlaggedStatus(machines: List<Machine>): CheckStatus? {
 
 /** How many machines, and how many need a look: the first thing the owner of several machines wants. */
 @Composable
-private fun Summary(machines: List<Machine>, lang: Language) {
+private fun Summary(machines: List<Machine>, lang: Language, modifier: Modifier = Modifier) {
     val real = machines.filterNot { it.isSample }
     val worstFlagged = worstFlaggedStatus(real)
-    Row(Modifier.mergedRow(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(modifier.mergedRow(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (worstFlagged != null) StatusGlyph(worstFlagged, size = SUMMARY_GLYPH_SIZE)
         Text(HomeSummary.line(machines, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
     }
@@ -232,7 +254,7 @@ private fun Summary(machines: List<Machine>, lang: Language) {
 @Composable
 private fun EmptyHome(c: AppController, lang: Language) {
     Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
+        Modifier.enterRise(HERO_RISE_INDEX).fillMaxWidth().padding(top = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Dimens.gap),
     ) {
@@ -252,7 +274,7 @@ private fun EmptyHome(c: AppController, lang: Language) {
             textAlign = TextAlign.Center,
         )
     }
-    SectionTitle(Ui.t(lang, "How it works", "यह कैसे काम करता है"))
+    SectionTitle(Ui.t(lang, "How it works", "यह कैसे काम करता है"), Modifier.enterRise(FIRST_STEP_RISE_INDEX))
     Step(1, Ui.t(lang, "Add the machine", "मशीन जोड़ें"), Ui.t(lang, "A name and a type is enough.", "बस नाम और प्रकार काफ़ी है।"))
     Step(2, Ui.t(lang, "Teach it its normal", "उसकी सामान्य स्थिति सिखाएँ"),
         Ui.t(lang, "Record ${CheckEngine.BASELINE_CHECKS} checks while it sounds and feels as it usually does.",
@@ -263,13 +285,16 @@ private fun EmptyHome(c: AppController, lang: Language) {
             "पास में मशीन नहीं है? नीचे का सैंपल बटन दिखाता है कि नतीजे कैसे दिखते हैं। यह उदाहरण का डेटा है, रिकॉर्डिंग नहीं।"),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.enterRise(LAST_FIRST_RUN_RISE_INDEX),
     )
 }
 
 /** One how-it-works step, read by a screen reader as a single item (number, title and detail together). */
 @Composable
 private fun Step(number: Int, title: String, detail: String) {
-    Row(Modifier.mergedRow(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Step 1 arrives with its heading; the next two follow, and the last lands with the closing note.
+    val rise = Modifier.enterRise(minOf(FIRST_STEP_RISE_INDEX + number - 1, LAST_FIRST_RUN_RISE_INDEX))
+    Row(rise.mergedRow(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             // A minimum, not a fixed size: at large text the circle grows into a pill instead of clipping the digit.
             Modifier.defaultMinSize(STEP_CIRCLE_MIN_SIZE, STEP_CIRCLE_MIN_SIZE).clip(CircleShape)
@@ -286,19 +311,19 @@ private fun Step(number: Int, title: String, detail: String) {
 }
 
 @Composable
-private fun MachineCard(machine: Machine, lang: Language, onClick: () -> Unit) {
+private fun MachineCard(machine: Machine, lang: Language, modifier: Modifier, onClick: () -> Unit) {
     if (machine.isSample) {
-        SampleMachineCard(machine, lang, onClick)
+        SampleMachineCard(machine, lang, modifier, onClick)
     } else {
-        RealMachineCard(machine, lang, onClick)
+        RealMachineCard(machine, lang, modifier, onClick)
     }
 }
 
 /** A real machine: its latest status shape (or its learning ring), name, last check, and a chevron that says "opens". */
 @Composable
-private fun RealMachineCard(machine: Machine, lang: Language, onClick: () -> Unit) {
+private fun RealMachineCard(machine: Machine, lang: Language, modifier: Modifier, onClick: () -> Unit) {
     val last = machine.checks.lastOrNull()
-    KCard(onClick = onClick) {
+    KCard(modifier = modifier, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (machine.baselineComplete && last != null) {
                 StatusGlyph(last.status, size = CARD_GLYPH_SIZE)
@@ -347,9 +372,9 @@ private fun MachineStateLine(machine: Machine, lang: Language) {
  * chip repeats it visually, so it is hidden from speech).
  */
 @Composable
-private fun SampleMachineCard(machine: Machine, lang: Language, onClick: () -> Unit) {
+private fun SampleMachineCard(machine: Machine, lang: Language, modifier: Modifier, onClick: () -> Unit) {
     KCard(
-        modifier = Modifier.mergedRow(),
+        modifier = modifier.mergedRow(),
         onClick = onClick,
         border = BorderStroke(SAMPLE_BORDER_WIDTH, MaterialTheme.colorScheme.outline),
     ) {

@@ -4,6 +4,15 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,11 +57,45 @@ import app.kaan.ui.components.SectionTitle
 import app.kaan.ui.components.StatusHero
 import app.kaan.ui.components.StepDots
 import app.kaan.ui.components.TextAction
+import app.kaan.ui.motion.LocalReduceMotion
+import app.kaan.ui.motion.Motion
+import app.kaan.ui.motion.enterRise
 import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.StatusGlyph
 
 /** The history list is drawn in a plain column, so it shows only the newest rows. */
 private const val HISTORY_ROWS = 30
+
+/** The newest rows rise in one after another; the fifth row and every row after it rise together. */
+private const val HISTORY_RISE_LAST_INDEX = 4
+
+/**
+ * Shows [content] while [visible]. It opens and fades in over [Motion.ENTER_MS] and closes the same way over
+ * [Motion.EXIT_MS], so what is below it slides instead of jumping. A block that is already visible when the screen
+ * opens has no entrance, a block that has closed is left out of the column (it adds no gap), and with animations
+ * off it simply appears and disappears. The content is composed, with its semantics, from the first frame of an
+ * entrance: only size and opacity animate.
+ */
+@Composable
+private fun Appearing(visible: Boolean, content: @Composable () -> Unit) {
+    val reduceMotion = LocalReduceMotion.current
+    val shown = remember { MutableTransitionState(visible) }
+    shown.targetState = visible
+    if (!shown.currentState && !shown.targetState) return
+    AnimatedVisibility(
+        visibleState = shown,
+        enter = if (reduceMotion) EnterTransition.None else opening(),
+        exit = if (reduceMotion) ExitTransition.None else closing(),
+    ) { content() }
+}
+
+private fun opening(): EnterTransition =
+    expandVertically(tween(Motion.ENTER_MS, easing = Motion.Enter), expandFrom = Alignment.Top) +
+        fadeIn(tween(Motion.ENTER_MS, easing = Motion.Enter))
+
+private fun closing(): ExitTransition =
+    shrinkVertically(tween(Motion.EXIT_MS, easing = Motion.Exit), shrinkTowards = Alignment.Top) +
+        fadeOut(tween(Motion.EXIT_MS, easing = Motion.Exit))
 
 @Composable
 fun MachineScreen(c: AppController, machineId: String) {
@@ -117,16 +161,14 @@ fun MachineScreen(c: AppController, machineId: String) {
         }
 
         // First, where it cannot be missed: the record button is at the bottom and this is why it seemed to do nothing.
-        if (permissionDenied) PermissionNeeded(lang) { openAppSettings(context) }
+        Appearing(visible = permissionDenied) { PermissionNeeded(lang) { openAppSettings(context) } }
         // Gone as soon as a check starts or the user leaves this screen (the state lives with the screen).
-        if (micAllowedHint && !permissionDenied) MicAllowedCard(micAllowedMessage(machine, lang))
-        if (machine.isSample) SampleBanner(lang)
+        Appearing(visible = micAllowedHint && !permissionDenied) { MicAllowedCard(micAllowedMessage(machine, lang)) }
+        Appearing(visible = machine.isSample) { SampleBanner(lang) }
 
-        if (!machine.baselineComplete) {
-            LearningCard(machine, lang)
-        } else {
-            LatestResult(machine, lang)
-        }
+        // The learning card opens when "Learn normal again" starts over; the result takes its place with no entrance of its own.
+        Appearing(visible = !machine.baselineComplete) { LearningCard(machine, lang) }
+        if (machine.baselineComplete) LatestResult(machine, lang)
 
         if (machine.checks.size >= 2) {
             SectionTitle(Ui.t(lang, "Trend", "रुझान"))
@@ -413,17 +455,22 @@ private fun PermissionNeeded(lang: Language, onOpenSettings: () -> Unit) {
 private fun History(machine: Machine, lang: Language) {
     SectionTitle(Ui.t(lang, "History", "इतिहास"))
     KCard {
-        machine.checks.takeLast(HISTORY_ROWS).reversed().forEach { r ->
-            // One item per check (word and date together), so 30 rows are 30 swipes and not 60.
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 2.dp).mergedRow(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                StatusGlyph(r.status, size = 26.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(Explainer.shortStatusLabel(r.status, lang), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                    Text(Ui.dateTime(r.atEpochMs, lang), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        machine.checks.takeLast(HISTORY_ROWS).reversed().forEachIndexed { index, r ->
+            // key(time): when a check is added the old rows shift down with their own state, so only the new row rises in.
+            key(r.atEpochMs) {
+                // One item per check (word and date together), so 30 rows are 30 swipes and not 60.
+                Row(
+                    modifier = Modifier
+                        .enterRise(index = minOf(index, HISTORY_RISE_LAST_INDEX), key = r.atEpochMs)
+                        .fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 2.dp).mergedRow(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusGlyph(r.status, size = 26.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(Explainer.shortStatusLabel(r.status, lang), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(Ui.dateTime(r.atEpochMs, lang), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
