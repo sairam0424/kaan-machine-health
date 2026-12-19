@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -32,17 +34,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.kaan.domain.Language
+import app.kaan.ui.Ui
+import app.kaan.ui.asHeading
+import app.kaan.ui.paneTitled
 import app.kaan.ui.theme.Dimens
+
+/** Above this text scale the language switch moves to its own row so the title gets the full width. */
+private const val LARGE_TEXT_SCALE = 1.3f
+private const val TITLE_MAX_LINES = 2
+private const val TITLE_MAX_LINES_LARGE_TEXT = 3
+private val TOP_BAR_MIN_HEIGHT = 72.dp
 
 /** One entry of the overflow menu. */
 class MenuAction(val label: String, val destructive: Boolean = false, val onClick: () -> Unit)
@@ -51,6 +64,9 @@ class MenuAction(val label: String, val destructive: Boolean = false, val onClic
  * The frame every screen shares: a top bar (back, title, language switch, optional menu), a body
  * that scrolls, and an optional bar pinned to the bottom for the one action that matters, so the
  * main button is always under the thumb and never scrolls away.
+ *
+ * The title also names the screen for a screen reader (paneTitle) and is its one heading.
+ * [backLabel] defaults to a localised "Back" when the caller passes nothing.
  */
 @Composable
 fun ScreenFrame(
@@ -59,13 +75,25 @@ fun ScreenFrame(
     onToggleLanguage: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
-    backLabel: String = "Back",
+    backLabel: String? = null,
     menu: List<MenuAction> = emptyList(),
     bottomBar: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        TopBar(title, lang, onToggleLanguage, onBack, backLabel, menu)
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .paneTitled(title),
+    ) {
+        TopBar(
+            title = title,
+            lang = lang,
+            onToggleLanguage = onToggleLanguage,
+            onBack = onBack,
+            backLabel = backLabel ?: Ui.t(lang, "Back", "वापस"),
+            menu = menu,
+        )
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -87,6 +115,7 @@ fun ScreenFrame(
     }
 }
 
+/** Title row, plus the language switch on a row of its own right under it when text is scaled up. */
 @Composable
 private fun TopBar(
     title: String,
@@ -96,8 +125,38 @@ private fun TopBar(
     backLabel: String,
     menu: List<MenuAction>,
 ) {
+    val isLargeText = LocalDensity.current.fontScale > LARGE_TEXT_SCALE
+    Column(Modifier.fillMaxWidth()) {
+        TitleRow(
+            title = title,
+            lang = lang,
+            inlineToggle = if (isLargeText) null else onToggleLanguage,
+            onBack = onBack,
+            backLabel = backLabel,
+            menu = menu,
+            isLargeText = isLargeText,
+        )
+        if (isLargeText && onToggleLanguage != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(end = Dimens.screenPadding, bottom = 8.dp),
+                horizontalArrangement = Arrangement.End,
+            ) { LanguageToggle(lang, onToggleLanguage) }
+        }
+    }
+}
+
+@Composable
+private fun TitleRow(
+    title: String,
+    lang: Language,
+    inlineToggle: (() -> Unit)?,
+    onBack: (() -> Unit)?,
+    backLabel: String,
+    menu: List<MenuAction>,
+    isLargeText: Boolean,
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 8.dp, end = Dimens.screenPadding),
+        modifier = Modifier.fillMaxWidth().heightIn(min = TOP_BAR_MIN_HEIGHT).padding(start = 8.dp, end = Dimens.screenPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
@@ -109,22 +168,22 @@ private fun TopBar(
             title,
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
+            maxLines = if (isLargeText) TITLE_MAX_LINES_LARGE_TEXT else TITLE_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+            modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp).asHeading(),
         )
-        if (onToggleLanguage != null) LanguageToggle(lang, onToggleLanguage)
-        if (menu.isNotEmpty()) OverflowMenu(menu)
+        if (inlineToggle != null) LanguageToggle(lang, inlineToggle)
+        if (menu.isNotEmpty()) OverflowMenu(menu, lang)
     }
 }
 
-/** A round touch target of Dimens.touch for an icon drawn inside it. */
+/** A round touch target of Dimens.touch for an icon drawn inside it; [description] is its one spoken name. */
 @Composable
 fun IconTarget(onClick: () -> Unit, description: String, content: @Composable () -> Unit) {
     Box(
         modifier = Modifier
             .size(Dimens.touch)
-            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) { content() }
@@ -145,41 +204,58 @@ private fun BackArrow() {
     }
 }
 
+/** One side of the language switch: what is drawn, and the longer name a screen reader says (it starts with the drawn text). */
+private class LanguageOption(val value: Language, val label: String, val spokenName: String)
+
+private val LANGUAGE_OPTIONS = listOf(
+    LanguageOption(Language.EN, "EN", "English"),
+    LanguageOption(Language.HI, "हिन्दी", "हिन्दी Hindi"),
+)
+
 /** English and Hindi side by side, both always visible, so nobody has to find a hidden setting. */
 @Composable
 fun LanguageToggle(lang: Language, onToggle: () -> Unit) {
-    val shape = CircleShape
+    val groupName = Ui.t(lang, "Language", "भाषा")
     Row(
         modifier = Modifier
-            .border(1.5.dp, MaterialTheme.colorScheme.outline, shape)
-            .padding(2.dp),
+            .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
+            .padding(2.dp)
+            .selectableGroup()
+            .semantics { contentDescription = groupName },
     ) {
-        for ((value, label) in listOf(Language.EN to "EN", Language.HI to "हिन्दी")) {
-            val selected = lang == value
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .background(if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent, shape)
-                    .selectable(selected = selected, role = Role.RadioButton, onClick = { if (!selected) onToggle() })
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                )
-            }
+        for (option in LANGUAGE_OPTIONS) {
+            LanguageHalf(option = option, selected = lang == option.value, onSelect = onToggle)
         }
     }
 }
 
 @Composable
-private fun OverflowMenu(items: List<MenuAction>) {
+private fun LanguageHalf(option: LanguageOption, selected: Boolean, onSelect: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .heightIn(min = Dimens.touch)
+            .widthIn(min = Dimens.touch)
+            .background(if (selected) colors.primary else Color.Transparent, CircleShape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = { if (!selected) onSelect() })
+            .semantics { contentDescription = option.spokenName }
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            option.label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) colors.onPrimary else colors.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun OverflowMenu(items: List<MenuAction>, lang: Language) {
     var open by remember { mutableStateOf(false) }
     val dot = MaterialTheme.colorScheme.onBackground
     Box {
-        IconTarget(onClick = { open = true }, description = "More") {
+        IconTarget(onClick = { open = true }, description = Ui.t(lang, "More options", "और विकल्प")) {
             Canvas(Modifier.size(24.dp)) {
                 for (i in 0..2) drawCircle(dot, radius = 2.4.dp.toPx(), center = Offset(size.width / 2, size.height * (0.2f + 0.3f * i)))
             }
