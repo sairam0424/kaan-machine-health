@@ -37,6 +37,7 @@ import app.kaan.domain.ScanPhase
 import app.kaan.ui.Ui
 import java.io.File
 import java.time.ZoneId
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CancellationException
 
@@ -47,10 +48,14 @@ sealed interface Screen {
     data class Checking(val id: String, val phase: CheckPhase) : Screen
     data class Result(val id: String, val result: ResultUi) : Screen
     data object Lab : Screen
+
+    /** What Kaan does, its limits, what it stores and how to delete it. */
+    data object About : Screen
 }
 
 sealed interface CheckPhase {
-    data class GetReady(val secondsLeft: Int) : CheckPhase
+    /** [totalSeconds] is the length of this countdown, so a ring can fill from empty to full whatever it is. */
+    data class GetReady(val secondsLeft: Int, val totalSeconds: Int = AppController.PRE_ROLL_SECONDS) : CheckPhase
     data class Recording(val elapsedMs: Long, val totalMs: Long, val vibration: Float = 0f, val sound: Float = 0f) : CheckPhase
     data object Analysing : CheckPhase
 }
@@ -59,7 +64,46 @@ sealed interface ResultUi {
     data class BaselineSaved(val have: Int, val need: Int) : ResultUi
     data class Scored(val record: CheckRecord) : ResultUi
     data class Rejected(val problems: List<Problem>) : ResultUi
-    data class Failed(val message: String) : ResultUi
+    /**
+     * [message] is the sentence in the language chosen when the failure happened. The result screen words the
+     * failure from [reason] in the language chosen now, and falls back to [message] for [FailureReason.UNKNOWN].
+     */
+    data class Failed(val message: String, val reason: FailureReason = FailureReason.UNKNOWN) : ResultUi
+}
+
+/** Why a check ended in a failure, with its plain sentence in both languages (the one place these sentences live). */
+enum class FailureReason(val en: String, val hi: String) {
+    CHECK_FAILED(
+        "Something went wrong while checking. Nothing was saved. Please try again.",
+        "जाँच के दौरान कुछ गड़बड़ हो गई। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें।",
+    ),
+    SAVE_FAILED(
+        "Could not save the result. The phone storage may be full. Please try again.",
+        "नतीजा सहेजा नहीं जा सका। हो सकता है फ़ोन की जगह भर गई हो। फिर से कोशिश करें।",
+    ),
+    NO_SENSOR(
+        "This phone has no vibration sensor, so Kaan cannot check machines on it. Trying again will not help.",
+        "इस फ़ोन में कंपन सेंसर नहीं है, इसलिए Kaan इस पर मशीनें नहीं जाँच सकता। दोबारा कोशिश से कुछ नहीं बदलेगा।",
+    ),
+    SENSOR_DID_NOT_START(
+        "The phone's vibration sensor did not start. If sensors are switched off in the phone's settings, switch them on, then try again.",
+        "फ़ोन का कंपन सेंसर चालू नहीं हो सका। अगर फ़ोन की सेटिंग में सेंसर बंद हैं तो उन्हें चालू करें, फिर कोशिश करें।",
+    ),
+    MIC_DID_NOT_START(
+        "The microphone did not start. Close any call or other app that is using it, then try again.",
+        "माइक्रोफ़ोन चालू नहीं हो सका। कोई कॉल या दूसरा ऐप उसे इस्तेमाल कर रहा हो तो उसे बंद करें, फिर कोशिश करें।",
+    ),
+    MIC_STOPPED(
+        "The microphone stopped during the recording. Nothing was saved. Please try again.",
+        "रिकॉर्डिंग के बीच में माइक्रोफ़ोन रुक गया। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें।",
+    ),
+
+    /** A reason this version does not know: the screen shows the message the failure arrived with. */
+    UNKNOWN("", ""),
+    ;
+
+    /** False only when repeating the check cannot help (the phone has no vibration sensor). */
+    val isRetryUseful: Boolean get() = this != NO_SENSOR
 }
 
 /** What the Lab screen is doing. */
@@ -105,6 +149,9 @@ class AppController(private val context: Context) {
     var screen by mutableStateOf<Screen>(Screen.MachineList); private set
     var lab by mutableStateOf<LabUi>(LabUi.Idle); private set
 
+    /** The screen About was opened from; read through [aboutReturnTarget]. */
+    private var aboutOpenedFrom by mutableStateOf<Screen>(Screen.MachineList)
+
     /** Raw recordings saved by the Lab screen and still on the phone. */
     var recordingCount by mutableStateOf(0); private set
 
@@ -130,7 +177,23 @@ class AppController(private val context: Context) {
 
     fun open(target: Screen) {
         if (target == Screen.Lab) recordingCount = CaptureExporter.count(context)
+        // Remember where About was opened from, so Back returns there and not always to the list.
+        if (target == Screen.About) aboutOpenedFrom = screen
         screen = target
+    }
+
+    /**
+     * Where Back from About goes: the machine screen About was opened from, or the machine list. Falls back
+     * to the list when About was opened from anywhere else, or when that machine no longer exists.
+     */
+    fun aboutReturnTarget(): Screen {
+        val from = aboutOpenedFrom
+        return if (from is Screen.MachineDetail && machine(from.id) != null) from else Screen.MachineList
+    }
+
+    /** Leaves About for the screen it was opened from (see [aboutReturnTarget]). */
+    fun closeAbout() {
+        screen = aboutReturnTarget()
     }
 
     /** Shows [message] until the user dismisses it. */
@@ -147,10 +210,10 @@ class AppController(private val context: Context) {
         prefs.edit().putBoolean(KEY_ONBOARDED, true).apply()
     }
 
+    /** Always saves the choice, even when it matches the phone's default: tapping the shown language confirms it. */
     fun chooseLanguage(target: Language) {
-        if (language == target) return
-        language = target
-        prefs.edit().putString(KEY_LANGUAGE, language.name).apply()
+        if (language != target) language = target
+        prefs.edit().putString(KEY_LANGUAGE, target.name).apply()
     }
 
     /**
@@ -186,7 +249,7 @@ class AppController(private val context: Context) {
     fun addMachine(name: String, kind: MachineKind): Machine? {
         val machine = Machine(
             id = UUID.randomUUID().toString(),
-            name = name.trim().ifEmpty { "Machine" },
+            name = name.trim().ifEmpty { defaultMachineName(kind) },
             kind = kind,
             createdAtEpochMs = System.currentTimeMillis(),
         )
@@ -270,11 +333,13 @@ class AppController(private val context: Context) {
         if (!scan.start()) return
         // A machine whose sound baseline was made with one microphone source must be checked with the same one.
         val requiredSource = machine.sound?.audioSource
-        screen = Screen.Checking(machineId, CheckPhase.GetReady(PRE_ROLL_SECONDS))
+        // The first checks teach the machine's normal and are done by people still learning the spot: more time to place the phone.
+        val preRoll = if (machine.baselineComplete) PRE_ROLL_SECONDS else PRE_ROLL_BASELINE_SECONDS
+        screen = Screen.Checking(machineId, CheckPhase.GetReady(preRoll, preRoll))
         Thread({
             try {
-                for (left in PRE_ROLL_SECONDS downTo 1) {
-                    post { screen = Screen.Checking(machineId, CheckPhase.GetReady(left)) }
+                for (left in preRoll downTo 1) {
+                    post { screen = Screen.Checking(machineId, CheckPhase.GetReady(left, preRoll)) }
                     Thread.sleep(1000)
                     if (scan.cancelRequested) throw CancellationException()
                 }
@@ -305,7 +370,8 @@ class AppController(private val context: Context) {
                 post { screen = Screen.MachineDetail(machineId) }
             } catch (e: Exception) {
                 Log.w(TAG, "check failed", e)
-                post { screen = Screen.Result(machineId, ResultUi.Failed(e.message ?: e.javaClass.simpleName)) }
+                val reason = failureReasonOf(e)
+                post { screen = Screen.Result(machineId, failed(reason)) }
             } finally {
                 scan.finish()
                 post { cancelPrompt = false }
@@ -350,7 +416,7 @@ class AppController(private val context: Context) {
                 post { lab = LabUi.Idle }
             } catch (e: Exception) {
                 Log.w(TAG, "lab recording failed", e)
-                post { lab = LabUi.Failed(e.message ?: e.javaClass.simpleName) }
+                post { lab = LabUi.Failed(labFailedMessage()) }
             } finally {
                 scan.finish()
                 post { cancelPrompt = false }
@@ -378,7 +444,7 @@ class AppController(private val context: Context) {
                     removal.failed > 0 -> Ui.t(language,
                         "Deleted ${removal.removed} recording(s). ${removal.failed} could not be deleted and are still on this phone.",
                         "${removal.removed} रिकॉर्डिंग हटाई गईं। ${removal.failed} हटाई नहीं जा सकीं और अब भी इस फ़ोन पर हैं।")
-                    else -> Ui.t(language, "Deleted ${removal.removed} recording(s) from this phone.", "इस फ़ोन से ${removal.removed} रिकॉर्डिंग हटाई गईं।")
+                    else -> deletedRecordingsMessage(removal.removed)
                 }
             }
         }, "kaan-cleanup").start()
@@ -409,8 +475,56 @@ class AppController(private val context: Context) {
         is PersistResult.BaselineSaved -> ResultUi.BaselineSaved(have, need)
         is PersistResult.Scored -> ResultUi.Scored(record)
         is PersistResult.Rejected -> ResultUi.Rejected(problems)
-        is PersistResult.SaveFailed ->
-            ResultUi.Failed("Could not save the result (is the phone storage full?) $reason")
+        is PersistResult.SaveFailed -> {
+            Log.w(TAG, "could not save the check result: $reason")
+            failed(FailureReason.SAVE_FAILED)
+        }
+    }
+
+    /** A failed result for [reason], with the fallback message in the language chosen now. Not for [FailureReason.UNKNOWN]. */
+    private fun failed(reason: FailureReason): ResultUi.Failed =
+        ResultUi.Failed(Ui.t(language, reason.en, reason.hi), reason)
+
+    /**
+     * Why a scan failed: the technical reason is logged, never shown to the user. The setup failures [ScanSession]
+     * reports (no motion sensor, sensor or microphone would not start, microphone stopped) each get their own
+     * reason; anything else is the generic one. They are told apart by their message, so a reworded message
+     * only falls back to the generic reason.
+     */
+    private fun failureReasonOf(error: Exception): FailureReason {
+        val text = if (error is IllegalStateException) error.message.orEmpty() else ""
+        return when {
+            text.contains(NO_MOTION_SENSOR_MARK) -> FailureReason.NO_SENSOR
+            text.contains(MOTION_SENSOR_START_MARK) -> FailureReason.SENSOR_DID_NOT_START
+            text.contains(MICROPHONE_STOPPED_MARK) -> FailureReason.MIC_STOPPED
+            text.contains(MICROPHONE_MARK) -> FailureReason.MIC_DID_NOT_START
+            else -> FailureReason.CHECK_FAILED
+        }
+    }
+
+    private fun labFailedMessage(): String = Ui.t(
+        language,
+        "Something went wrong while recording. Please try again.",
+        "रिकॉर्डिंग के दौरान कुछ गड़बड़ हो गई। फिर से कोशिश करें।",
+    )
+
+    private fun deletedRecordingsMessage(count: Int): String = when (count) {
+        1 -> Ui.t(language, "Deleted 1 recording from this phone.", "इस फ़ोन से 1 रिकॉर्डिंग हटाई गई।")
+        else -> Ui.t(language, "Deleted $count recordings from this phone.", "इस फ़ोन से $count रिकॉर्डिंग हटाई गईं।")
+    }
+
+    /**
+     * The name for a machine added without one: "Pump", then "Pump 2", "Pump 3" for more of the same kind;
+     * a machine of no particular kind is "Machine", "Machine 2" and so on, never "Other". It is the first of
+     * those not already used as a machine name, so a deleted or renamed machine never leaves a duplicate or
+     * a gap that matters.
+     */
+    private fun defaultMachineName(kind: MachineKind): String {
+        val base = if (kind == MachineKind.OTHER) Ui.t(language, "Machine", "मशीन") else Ui.kindName(kind, language)
+        val taken = machines.map { it.name.trim().lowercase() }.toSet()
+        if (base.lowercase() !in taken) return base
+        val number = generateSequence(2) { it + 1 }.first { "$base $it".lowercase() !in taken }
+        return "$base $number"
     }
 
     /** Puts [machine] into the list (new or updated) without re-reading every file. */
@@ -423,15 +537,20 @@ class AppController(private val context: Context) {
     private fun <T> guarded(en: String, hi: String, block: () -> T): T? = try {
         block()
     } catch (e: Exception) {
+        // The technical reason stays in the log; the user gets one short sentence in their own language.
         Log.w(TAG, en, e)
-        val reason = e.message ?: e.javaClass.simpleName
-        notice = Ui.t(language, "$en ($reason).", "$hi ($reason)।")
+        notice = Ui.t(language, "$en. Please try again.", "$hi। फिर से कोशिश करें।")
         null
     }
 
-    private fun readLanguage(): Language =
-        runCatching { Language.valueOf(prefs.getString(KEY_LANGUAGE, null) ?: Language.EN.name) }
-            .getOrDefault(Language.EN)
+    /** The saved choice; before the user has chosen, the phone's own language when it is Hindi. */
+    private fun readLanguage(): Language {
+        val saved = prefs.getString(KEY_LANGUAGE, null) ?: return phoneLanguage()
+        return runCatching { Language.valueOf(saved) }.getOrDefault(phoneLanguage())
+    }
+
+    private fun phoneLanguage(): Language =
+        if (Locale.getDefault().language == HINDI_CODE) Language.HI else Language.EN
 
     private fun post(block: () -> Unit) {
         main.post(block)
@@ -451,10 +570,20 @@ class AppController(private val context: Context) {
         const val SCAN_MS = 30_000L
         const val PRE_ROLL_SECONDS = 3
 
+        /** Used while a machine is still learning its normal (its first checks): people are still finding the right spot. */
+        const val PRE_ROLL_BASELINE_SECONDS = 5
+
         /** Longer than a check's: in the field the phone must be carried to and set on the machine. */
         const val LAB_PRE_ROLL_SECONDS = 5
         private const val TAG = "Kaan"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_ONBOARDED = "onboarded"
+        private const val HINDI_CODE = "hi"
+
+        // Fragments of the messages ScanSession throws when a scan cannot even start.
+        private const val NO_MOTION_SENSOR_MARK = "no accelerometer"
+        private const val MOTION_SENSOR_START_MARK = "start the accelerometer"
+        private const val MICROPHONE_STOPPED_MARK = "stopped during the recording"
+        private const val MICROPHONE_MARK = "microphone"
     }
 }

@@ -9,10 +9,7 @@ import app.kaan.domain.Language
 import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
 import app.kaan.domain.SampleMachine
-import java.text.DateFormat
 import java.time.ZoneId
-import java.util.Date
-import java.util.Locale
 
 /** Opens this app's page in system settings, where a denied permission can be granted again. */
 fun openAppSettings(context: Context) {
@@ -40,19 +37,10 @@ object Ui {
     fun ago(thenMs: Long, lang: Language): String =
         Explainer.relativeTime(thenMs, System.currentTimeMillis(), lang, ZoneId.systemDefault())
 
-    // DateFormat is costly to build and not thread-safe; the UI formats on the main thread only.
-    // The locale is part of the key so a language change at runtime is honoured.
-    private var cachedLocale: Locale? = null
-    private var cachedFormat: DateFormat? = null
-
-    /** The date in the app's own language, not the phone's: a Hindi screen should not show English month names, nor an English one Hindi's. */
-    fun dateTime(epochMs: Long, lang: Language): String {
-        val locale = Locale.forLanguageTag(if (lang == Language.HI) "hi-IN" else "en-IN")
-        val format = cachedFormat?.takeIf { cachedLocale == locale }
-            ?: DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).also {
-                cachedLocale = locale
-                cachedFormat = it
-            }
-        return format.format(Date(epochMs))
-    }
+    /**
+     * The date and time in the app's own language, never the phone's. English is day first with a 24-hour clock
+     * ("19 Dec 2026, 20:03"); Hindi has Hindi month names and the same clock. One implementation (in the domain,
+     * where it is tested) serves the history list and the shared record, and it reads the phone's time zone each time.
+     */
+    fun dateTime(epochMs: Long, lang: Language): String = Explainer.dateTimeText(epochMs, lang, ZoneId.systemDefault())
 }

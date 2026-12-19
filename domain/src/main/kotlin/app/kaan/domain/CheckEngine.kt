@@ -118,12 +118,12 @@ object CheckEngine {
         val inconsistent = ArrayList<Problem>()
         machine.vibration?.let {
             if (BaselineConsistency.isInconsistent(it.vectors, vib.profile.bandDb, thresholds)) {
-                inconsistent += Problem(ProblemCode.INCONSISTENT_BASELINE, Channel.VIBRATION, "differs from the earlier healthy checks")
+                inconsistent += Problem(ProblemCode.INCONSISTENT_BASELINE, Channel.VIBRATION, "differs from the earlier normal checks")
             }
         }
         machine.sound?.let {
             if (BaselineConsistency.isInconsistent(it.vectors, snd.profile.bandDb, thresholds)) {
-                inconsistent += Problem(ProblemCode.INCONSISTENT_BASELINE, Channel.SOUND, "differs from the earlier healthy checks")
+                inconsistent += Problem(ProblemCode.INCONSISTENT_BASELINE, Channel.SOUND, "differs from the earlier normal checks")
             }
         }
         if (inconsistent.isNotEmpty()) return CheckOutcome.Rejected(inconsistent)

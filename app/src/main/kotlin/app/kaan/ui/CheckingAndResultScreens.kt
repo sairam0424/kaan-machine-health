@@ -1,11 +1,15 @@
 package app.kaan.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -16,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,30 +28,34 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.kaan.AppController
 import app.kaan.CheckPhase
+import app.kaan.FailureReason
 import app.kaan.ResultUi
 import app.kaan.Screen
+import app.kaan.domain.CheckEngine
 import app.kaan.domain.CheckStatus
 import app.kaan.domain.Explainer
 import app.kaan.domain.Language
 import app.kaan.domain.LevelReading
+import app.kaan.domain.LiveLevel
+import app.kaan.domain.Problem
 import app.kaan.domain.ProblemCode
 import app.kaan.domain.QuietHint
-import app.kaan.ui.components.CappedFontScale
 import app.kaan.ui.components.ChangeBars
 import app.kaan.ui.components.KCard
 import app.kaan.ui.components.LevelMeter
+import app.kaan.ui.components.MeterWord
 import app.kaan.ui.components.PlacementIllustration
 import app.kaan.ui.components.PrimaryButton
 import app.kaan.ui.components.ProgressRing
@@ -55,11 +64,43 @@ import app.kaan.ui.components.SecondaryButton
 import app.kaan.ui.components.SectionTitle
 import app.kaan.ui.components.StatusHero
 import app.kaan.ui.components.StepDots
-import app.kaan.ui.theme.Dimens
+import app.kaan.ui.components.TextAction
+import app.kaan.ui.theme.StatusGlyph
 import app.kaan.ui.theme.statusPalette
+import kotlin.math.roundToInt
 
 /** After this many seconds a recording whose vibration has stayed under the gate's line for the last few seconds gets a gentle hint. */
 private const val QUIET_HINT_AFTER_MS = 6_000L
+
+/**
+ * On the 0 to 1 live scale, the line the quality gate uses to refuse "no machine signal" while Kaan learns a machine
+ * (LiveLevel.CLEAR_VIBRATION). It places the tick and picks the word beside the vibration bar, so the screen and the
+ * refusal cannot disagree. It is a display cue for the person watching: the check itself is judged on the whole recording.
+ */
+private val QUIET_VIBRATION_LEVEL: Float = LiveLevel.CLEAR_VIBRATION
+
+private const val RING_DIGIT_FRACTION = 0.4f
+private val MIN_RING = 140.dp
+private val ROOMY_RING = 190.dp
+private val MAX_RING = 220.dp
+
+/** The "seconds done" line changes only this often, so a screen reader is not made to read every second. */
+private const val MILESTONE_SECONDS = 10
+
+/**
+ * A Rejected headline is the first sentence of the first problem. When that sentence is longer than this many
+ * words the plain "That check could not be used" is the headline instead, and the full text sits under "More details".
+ */
+private const val HEADLINE_MAX_WORDS = 25
+
+/** The sentence after the headline is shown under it only when it is at most this many words; else it sits under "More details". */
+private const val INSTRUCTION_MAX_WORDS = 20
+
+private const val SENTENCE_ENDINGS = ".?!।"
+private val SENTENCE_BREAK = Regex("(?<=[$SENTENCE_ENDINGS])\\s+")
+private const val PERCENT_SCALE = 100
+private val REJECTED_GLYPH_SIZE = 48.dp
+private val SPINNER_SIZE = 72.dp
 
 @Composable
 fun CheckingScreen(c: AppController, machineId: String, phase: CheckPhase) {
@@ -86,30 +127,46 @@ fun CheckingScreen(c: AppController, machineId: String, phase: CheckPhase) {
 
 @Composable
 private fun GetReady(phase: CheckPhase.GetReady, lang: Language) {
+    // The headline text never changes during the countdown, so it is announced once, when this phase starts.
     Text(
         Ui.t(lang, "Get ready", "तैयार हो जाएँ"),
         style = MaterialTheme.typography.headlineMedium,
         color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.asAnnouncedHeading(),
     )
     PlacementIllustration(
         description = Ui.t(lang, "A phone lying flat on the body of a machine.", "मशीन की बॉडी पर सपाट रखा हुआ फ़ोन।"),
     )
+    SafetyCaution(lang)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        val total = AppController.PRE_ROLL_SECONDS
-        val size = ringSize(0.22f)
+        val total = phase.totalSeconds.coerceAtLeast(1)
+        val ring = ringSize(0.22f)
         ProgressRing(
             progress = (total - phase.secondsLeft + 1).toFloat() / total,
-            size = size,
+            size = ring,
             description = Ui.t(lang, "Recording starts in ${phase.secondsLeft} seconds", "रिकॉर्डिंग ${phase.secondsLeft} सेकंड में शुरू होगी"),
         ) {
-            Text("${phase.secondsLeft}", style = TextStyle(fontSize = ringDigitSize(size), fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+            Text("${phase.secondsLeft}", style = ringDigitStyle(ring), color = MaterialTheme.colorScheme.primary)
         }
     }
     Text(
         Ui.t(lang, "Press the phone flat on the machine body, on your marked spot. It buzzes when recording starts.",
-            "फ़ोन को मशीन की बॉडी पर अपनी चिह्नित जगह पर सपाट दबाएँ। रिकॉर्डिंग शुरू होने पर फ़ोन वाइब्रेट होगा।"),
+            "फ़ोन को मशीन की बॉडी पर अपनी चिह्नित जगह पर सपाट दबाएँ। रिकॉर्डिंग शुरू होने पर यह कंपन करेगा।"),
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** One short safety line, shown before the phone is pressed on a running machine. */
+@Composable
+private fun SafetyCaution(lang: Language) {
+    Text(
+        Ui.t(lang, "Press the phone only on a part that is still and cool. Stay clear of moving parts.",
+            "फ़ोन को ऐसी जगह दबाएँ जो स्थिर और ठंडी हो। घूमते हुए हिस्सों से दूर रहें।"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -128,63 +185,123 @@ private fun Recording(phase: CheckPhase.Recording, lang: Language) {
         Ui.t(lang, "Recording. Hold steady.", "रिकॉर्डिंग हो रही है। स्थिर रखें।"),
         style = MaterialTheme.typography.headlineMedium,
         color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.asAnnouncedHeading(),
     )
+    RecordingRing(phase, seconds, totalSeconds, lang)
+    MilestoneAnnouncement(seconds, totalSeconds, lang)
+    LiveMeters(phase, lang)
+    if (phase.elapsedMs >= QUIET_HINT_AFTER_MS && QuietHint.isQuiet(readings, phase.elapsedMs)) QuietHintCard(lang)
+    Text(
+        Ui.t(lang, "Keep this screen open. Recording stops if you leave the app.", "यह स्क्रीन खुली रखें। ऐप छोड़ने पर रिकॉर्डिंग रुक जाती है।"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** The per-second ring: spoken as one item, never a live region (it would be read out every second). */
+@Composable
+private fun RecordingRing(phase: CheckPhase.Recording, seconds: Int, totalSeconds: Int, lang: Language) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        // Sized to the screen: the meters and the hint below must be visible without scrolling, because the phone is pressed on a machine.
-        val size = ringSize(0.27f)
+        val ring = ringSize(0.27f)
         ProgressRing(
             progress = (phase.elapsedMs.toFloat() / phase.totalMs).coerceIn(0f, 1f),
-            size = size,
+            // Sized to the screen: the meters and the hint below must be visible without scrolling, because the phone is pressed on a machine.
+            size = ring,
             description = Ui.t(lang, "Recording: $seconds of $totalSeconds seconds", "रिकॉर्डिंग: $totalSeconds में से $seconds सेकंड"),
         ) {
-            // The ring has a fixed size, so its text must not grow with the system font (it spills over the ring at 200%).
-            CappedFontScale(1.0f) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$seconds", style = TextStyle(fontSize = ringDigitSize(size), fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
-                    Text(
-                        Ui.t(lang, "of $totalSeconds seconds", "$totalSeconds सेकंड में से"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("$seconds", style = ringDigitStyle(ring), color = MaterialTheme.colorScheme.primary)
+                Text(
+                    Ui.t(lang, "of $totalSeconds seconds", "$totalSeconds सेकंड में से"),
+                    // Below the digit the ring's inner circle is narrow: on a small ring the caption is smaller so it stays inside.
+                    style = if (ring >= ROOMY_RING) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
+}
+
+/**
+ * Progress in whole tens of seconds ("10 seconds done, 20 to go"), for a screen reader only. It is not drawn: the ring
+ * already shows the exact seconds, and a drawn line that changes only every [MILESTONE_SECONDS] was wrong by up to nine
+ * seconds in between ("30 seconds to go" with 22 left). The text changes only every ten seconds, so announcing it
+ * politely is safe; the ring changes every second and is not announced.
+ */
+@Composable
+private fun MilestoneAnnouncement(seconds: Int, totalSeconds: Int, lang: Language) {
+    val done = (seconds / MILESTONE_SECONDS) * MILESTONE_SECONDS
+    val left = (totalSeconds - done).coerceAtLeast(0)
+    val text = if (done == 0) {
+        Ui.t(lang, "$left seconds to go", "$left सेकंड बाकी")
+    } else {
+        Ui.t(lang, "$done seconds done, $left to go", "$done सेकंड पूरे, $left बाकी")
+    }
+    Box(Modifier.size(1.dp).announce().semantics { contentDescription = text })
+}
+
+@Composable
+private fun LiveMeters(phase: CheckPhase.Recording, lang: Language) {
     KCard {
         Text(
             Ui.t(lang, "What Kaan feels and hears now", "Kaan अभी क्या महसूस और सुन रहा है"),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        MeterRow(Ui.t(lang, "Vibration", "कंपन"), phase.vibration)
-        MeterRow(Ui.t(lang, "Sound", "आवाज़"), phase.sound)
+        MeterRow(Ui.t(lang, "Vibration", "कंपन"), phase.vibration, lang, enoughFrom = QUIET_VIBRATION_LEVEL)
+        // Sound has no tick and no word: LiveLevel scales it logarithmically between a quiet room and a loud
+        // workshop, and no level on that scale means "enough sound" for every machine. Range semantics only.
+        MeterRow(Ui.t(lang, "Sound", "आवाज़"), phase.sound, lang)
     }
-    // The same line the quality gate uses to refuse "no machine signal" while learning (LiveLevel.CLEAR_VIBRATION).
-    if (phase.elapsedMs >= QUIET_HINT_AFTER_MS && QuietHint.isQuiet(readings, phase.elapsedMs)) {
-        // A hint, not an error: the amber of "a little different", never the red of a failure.
-        val hint = statusPalette(CheckStatus.WATCH)
-        // Announced to a screen reader when it appears: the user cannot look away from the machine to find it.
-        KCard(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, container = hint.container) {
-            Text(
-                Ui.t(lang, "Very little vibration so far. Is the machine running, and is the phone pressed flat on its body?",
-                    "अब तक बहुत कम कंपन मिला है। क्या मशीन चल रही है और फ़ोन उसकी बॉडी पर सपाट दबा है?"),
-                style = MaterialTheme.typography.bodyMedium,
-                color = hint.onContainer,
-            )
+}
+
+/**
+ * One meter read as one item: its label, its level and, when [enoughFrom] is given, a tick, a caption and a word
+ * ("Too quiet" or "Enough") with a shape. The word says only whether the signal is strong enough to measure,
+ * never how the machine is. It is spoken through the state description ("62 percent, Enough"), so its own text is hidden.
+ */
+@Composable
+private fun MeterRow(label: String, level: Float, lang: Language, enoughFrom: Float? = null) {
+    val percent = (level.coerceIn(0f, 1f) * PERCENT_SCALE).roundToInt()
+    val percentText = Ui.t(lang, "$percent percent", "$percent प्रतिशत")
+    val isEnough = enoughFrom != null && level >= enoughFrom
+    val word = if (enoughFrom == null) null else if (isEnough) Ui.t(lang, "Enough", "काफ़ी है") else Ui.t(lang, "Too quiet", "बहुत धीमा")
+    Column(Modifier.mergedRow(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            if (word != null) MeterWord(isEnough, word, Modifier.clearAndSetSemantics {})
         }
+        LevelMeter(level, markAt = enoughFrom, stateDescription = word?.let { "$percentText, $it" })
+        if (enoughFrom != null) EnoughCaption(enoughFrom, lang)
     }
-    Text(
-        Ui.t(lang, "Keep this screen open. Recording stops if you leave the app.", "यह स्क्रीन खुली रखें। ऐप छोड़ने पर रिकॉर्डिंग रुक जाती है।"),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+}
+
+/** A small caption that starts where the tick is: "enough" begins from here. Hidden from a screen reader (the state word says it). */
+@Composable
+private fun EnoughCaption(enoughFrom: Float, lang: Language) {
+    Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
+        Spacer(Modifier.weight(enoughFrom))
+        Text(
+            Ui.t(lang, "Enough from here", "यहाँ से काफ़ी है"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f - enoughFrom),
+        )
+    }
 }
 
 @Composable
-private fun MeterRow(label: String, level: Float) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-        LevelMeter(level, description = label)
+private fun QuietHintCard(lang: Language) {
+    // A hint, not an error: the amber of "a little different", never the red of a failure.
+    val hint = statusPalette(CheckStatus.WATCH)
+    KCard(container = hint.container) {
+        Text(
+            Ui.t(lang, "Very little vibration so far. Is the machine running, and is the phone pressed flat on its body?",
+                "अब तक बहुत कम कंपन मिला है। क्या मशीन चल रही है और फ़ोन उसकी बॉडी पर सपाट दबा है?"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = hint.onContainer,
+            modifier = Modifier.announce(),
+        )
     }
 }
 
@@ -199,8 +316,10 @@ private fun Analysing(lang: Language) {
             Ui.t(lang, "Analysing on this phone", "इस फ़ोन पर विश्लेषण हो रहा है"),
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.asAnnouncedHeading(),
         )
-        CircularProgressIndicator(Modifier.size(72.dp), strokeWidth = 8.dp)
+        // The headline names the state, so the endless spinner adds only noise for a screen reader.
+        CircularProgressIndicator(Modifier.size(SPINNER_SIZE).clearAndSetSemantics {}, strokeWidth = 8.dp)
         Text(
             Ui.t(lang, "This takes a few seconds. Nothing leaves the phone.", "इसमें कुछ सेकंड लगते हैं। कुछ भी फ़ोन से बाहर नहीं जाता।"),
             style = MaterialTheme.typography.bodyMedium,
@@ -212,10 +331,29 @@ private fun Analysing(lang: Language) {
 @Composable
 fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
     val lang = c.language
-    val context = LocalContext.current
     val name = c.machine(machineId)?.name ?: "Kaan"
+    ResultHaptic(result)
+    ScreenFrame(
+        title = Ui.t(lang, "Check result", "जाँच का नतीजा"),
+        lang = lang,
+        onToggleLanguage = c::toggleLanguage,
+        onBack = { c.open(Screen.MachineDetail(machineId)) },
+        backLabel = Ui.t(lang, "Back to the machine", "मशीन पर वापस"),
+        bottomBar = { ResultActions(c, machineId, result, lang) },
+    ) {
+        Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        when (result) {
+            is ResultUi.BaselineSaved -> BaselineSaved(result, lang)
+            is ResultUi.Scored -> Scored(result, lang)
+            is ResultUi.Rejected -> Rejected(result, lang)
+            is ResultUi.Failed -> Failed(result, lang)
+        }
+    }
+}
 
-    // One short tap when the answer arrives. CONFIRM and REJECT exist from Android 11; older phones simply skip it.
+/** One short tap when the answer arrives. CONFIRM and REJECT exist from Android 11; older phones simply skip it. */
+@Composable
+private fun ResultHaptic(result: ResultUi) {
     val view = LocalView.current
     LaunchedEffect(result) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -223,79 +361,106 @@ fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
             view.performHapticFeedback(if (bad) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.CONFIRM)
         }
     }
+}
 
-    // Repeating the check cannot fix a phone whose sensors are too slow, so do not offer it. "No machine signal"
-    // tells the user to try again, so that result offers the button too (and no health record to share).
-    val retryHelps = result is ResultUi.Failed ||
-        (result is ResultUi.Rejected && result.problems.none { it.code == ProblemCode.UNSUPPORTED_DEVICE }) ||
-        (result is ResultUi.Scored && result.record.status == CheckStatus.SIGNAL_LOST)
+/**
+ * Starts a check, but only while the microphone permission is still on. The permission may have been switched
+ * off since the last check, and one denied in Settings cannot be asked for again in the app: go there instead.
+ * Every "check again" button on this screen goes through here.
+ */
+private fun startCheckGuarded(c: AppController, machineId: String, context: Context, lang: Language) {
+    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    if (granted) {
+        c.startCheck(machineId)
+        return
+    }
+    c.tell(Ui.t(lang, "The microphone permission is off. Turn it on under Permissions, then come back and start the check.",
+        "माइक्रोफ़ोन की अनुमति बंद है। अनुमतियों में उसे चालू करें, फिर लौटकर जाँच शुरू करें।"))
+    c.open(Screen.MachineDetail(machineId))
+    openAppSettings(context)
+}
 
-    ScreenFrame(
-        title = Ui.t(lang, "Check result", "जाँच का नतीजा"),
-        lang = lang,
-        onToggleLanguage = c::toggleLanguage,
-        onBack = { c.open(Screen.MachineDetail(machineId)) },
-        backLabel = Ui.t(lang, "Back to the machine", "मशीन पर वापस"),
-        bottomBar = {
-            if (retryHelps) {
-                PrimaryButton(Ui.t(lang, "Try again", "फिर से कोशिश करें"), onClick = {
-                    // The permission may have been switched off since the last check: ask again where the prompt lives.
-                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                        PackageManager.PERMISSION_GRANTED
-                    if (granted) {
-                        c.startCheck(machineId)
-                    } else {
-                        // A permission denied in Settings cannot be asked for again in the app: go there.
-                        c.tell(Ui.t(lang, "The microphone permission is off. Turn it on under Permissions, then come back and start the check.",
-                            "माइक्रोफ़ोन की अनुमति बंद है। अनुमतियों में उसे चालू करें, फिर लौटकर जाँच शुरू करें।"))
-                        c.open(Screen.MachineDetail(machineId))
-                        openAppSettings(context)
-                    }
-                })
-                SecondaryButton(Ui.t(lang, "Back to the machine", "मशीन पर वापस"), onClick = { c.open(Screen.MachineDetail(machineId)) })
-            } else {
-                PrimaryButton(Ui.t(lang, "Done", "हो गया"), onClick = { c.open(Screen.MachineDetail(machineId)) })
-                if (result is ResultUi.Scored) {
-                    SecondaryButton(Ui.t(lang, "Share health record", "स्वास्थ्य रिकॉर्ड साझा करें"), onClick = { c.shareReport(machineId) })
-                }
-            }
-        },
-    ) {
-        Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        // The answer is the point of this screen. A screen reader user cannot see it appear, so it is announced
-        // when it does (the haptic tap above is no use to them).
-        Column(
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            verticalArrangement = Arrangement.spacedBy(Dimens.gap),
-        ) {
-            when (result) {
-                is ResultUi.BaselineSaved -> BaselineSaved(result, lang)
-                is ResultUi.Scored -> Scored(result, lang)
-                is ResultUi.Rejected -> Rejected(result, lang)
-                is ResultUi.Failed -> Failed(result, lang)
+/** Repeating the check cannot fix a phone with no vibration sensor or with sensors too slow, so it is not offered for those. */
+private fun isRetryUseful(result: ResultUi): Boolean = when (result) {
+    is ResultUi.Failed -> result.reason.isRetryUseful
+    is ResultUi.Rejected -> result.problems.none { it.code == ProblemCode.UNSUPPORTED_DEVICE }
+    is ResultUi.BaselineSaved -> false
+    // "No machine signal found" tells the user to try again, so that result offers the button too.
+    is ResultUi.Scored -> result.record.status == CheckStatus.SIGNAL_LOST
+}
+
+@Composable
+private fun ResultActions(c: AppController, machineId: String, result: ResultUi, lang: Language) {
+    val context = LocalContext.current
+    val backToMachine = { c.open(Screen.MachineDetail(machineId)) }
+    val checkAgain = { startCheckGuarded(c, machineId, context, lang) }
+    val status = (result as? ResultUi.Scored)?.record?.status
+    when {
+        result is ResultUi.BaselineSaved ->
+            BaselineActions(c.machine(machineId)?.baselineChecks ?: result.have, lang, checkAgain, backToMachine)
+        status != null && status != CheckStatus.NORMAL && status != CheckStatus.SIGNAL_LOST ->
+            FlaggedActions(lang, checkAgain, backToMachine) { c.shareReport(machineId) }
+        isRetryUseful(result) -> {
+            PrimaryButton(Ui.t(lang, "Try again", "फिर से कोशिश करें"), onClick = checkAgain)
+            SecondaryButton(Ui.t(lang, "Back to the machine", "मशीन पर वापस"), onClick = backToMachine)
+        }
+        else -> {
+            // A failure that trying again cannot fix has nothing to "finish": the way on is back to the machine.
+            val isDeadEnd = result is ResultUi.Failed
+            PrimaryButton(
+                if (isDeadEnd) Ui.t(lang, "Back to the machine", "मशीन पर वापस") else Ui.t(lang, "Done", "हो गया"),
+                onClick = backToMachine,
+            )
+            if (result is ResultUi.Scored) {
+                SecondaryButton(Ui.t(lang, "Share check record", "जाँच का रिकॉर्ड साझा करें"), onClick = { c.shareReport(machineId) })
             }
         }
     }
 }
 
+/** While Kaan is still learning the machine's normal the next check is the one thing to do; after the last one it is a real check. */
+@Composable
+private fun BaselineActions(baselineChecks: Int, lang: Language, onCheck: () -> Unit, onDone: () -> Unit) {
+    val need = CheckEngine.BASELINE_CHECKS
+    val label = if (baselineChecks >= need) {
+        Ui.t(lang, "Check the machine now", "अब मशीन की जाँच करें")
+    } else {
+        Ui.t(lang, "Record check ${baselineChecks + 1} of $need now", "जाँच ${baselineChecks + 1} / $need अभी रिकॉर्ड करें")
+    }
+    PrimaryButton(label, onClick = onCheck)
+    SecondaryButton(Ui.t(lang, "Done for now", "अभी के लिए हो गया"), onClick = onDone)
+}
+
+/** A result that shows a change: checking again is the next step, because one odd check is not a trend. */
+@Composable
+private fun FlaggedActions(lang: Language, onCheckAgain: () -> Unit, onDone: () -> Unit, onShare: () -> Unit) {
+    PrimaryButton(Ui.t(lang, "Check again", "फिर से जाँचें"), onClick = onCheckAgain)
+    SecondaryButton(Ui.t(lang, "Done", "हो गया"), onClick = onDone)
+    TextAction(Ui.t(lang, "Share check record", "जाँच का रिकॉर्ड साझा करें"), onClick = onShare)
+}
+
 @Composable
 private fun BaselineSaved(result: ResultUi.BaselineSaved, lang: Language) {
-    val done = result.have >= result.need
+    val isLearned = result.have >= result.need
     KCard(container = MaterialTheme.colorScheme.primaryContainer) {
         Text(
-            Ui.t(lang, "Healthy check saved", "ठीक-ठाक जाँच सहेजी गई"),
+            Ui.t(lang, "Normal check saved (${result.have} of ${result.need})", "सामान्य जाँच सहेजी गई (${result.need} में से ${result.have})"),
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.asAnnouncedHeading(),
         )
-        StepDots(done = result.have, total = result.need)
-        Text(
-            Ui.t(lang, "${result.have} of ${result.need} done.", "${result.need} में से ${result.have} पूरी।"),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+        StepDots(
+            done = result.have,
+            total = result.need,
+            description = Ui.t(
+                lang,
+                "${result.have} of ${result.need} normal checks done",
+                "${result.need} में से ${result.have} सामान्य जाँचें हो चुकीं",
+            ),
         )
     }
     Text(
-        if (done) {
+        if (isLearned) {
             Ui.t(lang, "Kaan now knows this machine's normal. From the next check it will tell you when something changes.",
                 "Kaan अब इस मशीन की सामान्य स्थिति जानता है। अगली जाँच से वह बदलाव होने पर बताएगा।")
         } else {
@@ -305,108 +470,218 @@ private fun BaselineSaved(result: ResultUi.BaselineSaved, lang: Language) {
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurface,
     )
+    if (!isLearned) {
+        Text(
+            learningLine(result.have, lang),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * What is still to do while the machine's normal is being learned: the whole plan when nothing is done yet (the
+ * same sentence as the machine screen), otherwise how many quick checks are left.
+ */
+private fun learningLine(have: Int, lang: Language): String {
+    val total = CheckEngine.BASELINE_CHECKS
+    val left = (total - have).coerceAtLeast(0)
+    return when {
+        left >= total -> Ui.t(lang, "$total quick checks, about 2 minutes. After the third, Kaan can answer.",
+            "$total छोटी जाँचें, करीब 2 मिनट। तीसरी के बाद Kaan जवाब दे सकेगा।")
+        left == 1 -> Ui.t(lang, "1 more quick check. After it, Kaan can answer.",
+            "1 और छोटी जाँच बाकी है। उसके बाद Kaan जवाब दे सकेगा।")
+        else -> Ui.t(lang, "$left more quick checks. After the last one, Kaan can answer.",
+            "$left और छोटी जाँचें बाकी हैं। आख़िरी के बाद Kaan जवाब दे सकेगा।")
+    }
 }
 
 @Composable
 private fun Scored(result: ResultUi.Scored, lang: Language) {
     val record = result.record
     val e = Explainer.explain(record, lang)
-    StatusHero(status = record.status, lang = lang, headline = e.headline, detail = null)
+    val isFlagged = record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED
+    StatusHero(status = record.status, lang = lang, detail = null)
 
-    if (record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED) {
+    if (isFlagged) {
         SectionTitle(Ui.t(lang, "What changed", "क्या बदला"))
         KCard { ChangeBars(record.notes, lang) }
     }
-    if (e.adviceLines.isNotEmpty()) {
+    // The general pointer has its own lighter card (and only for a clear change), so it never reads as a measured fact.
+    val advice = e.adviceLines.filterNot { it == e.pointerLine }
+    if (advice.isNotEmpty()) {
         KCard {
-            e.adviceLines.forEach {
-                Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            }
-            if (record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED) {
-                // The "look first" pointers come from the frequency range alone. Say so, so they are not read as a finding.
-                Text(
-                    Ui.t(lang, "These are only places to look first, guessed from the frequency. They are not a finding.",
-                        "ये सिर्फ़ पहले देखने की जगहें हैं, आवृत्ति से लगाया अंदाज़ा। ये कोई पक्का नतीजा नहीं हैं।"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            advice.forEach { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
         }
     }
-    if (record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED) {
-        // One odd check is not a trend: ask for a repeat before anyone acts, which keeps false alarms cheap.
-        KCard(container = MaterialTheme.colorScheme.surfaceVariant) {
-            Text(
-                Explainer.repeatAdvice(lang),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-    Text(e.footer, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (record.status == CheckStatus.CHANGED) e.pointerLine?.let { PointerCard(it, lang) }
+    if (isFlagged) RepeatCheckCard(lang)
+    Text(e.footer, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(
         Ui.t(lang, "Kaan can raise false alarms and can miss real problems. Your own ears and a mechanic's check come first.",
             "Kaan झूठा अलार्म दे सकता है और असली समस्या चूक भी सकता है। आपके अपने कान और मैकेनिक की जाँच पहले आती है।"),
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
+/** "Look first at ..." is a guess keyed on a frequency range, so it is labelled as one and drawn quieter than the facts. */
 @Composable
-private fun Rejected(result: ResultUi.Rejected, lang: Language) {
-    KCard(container = MaterialTheme.colorScheme.errorContainer) {
+private fun PointerCard(pointer: String, lang: Language) {
+    KCard {
         Text(
-            Ui.t(lang, "That check could not be used", "यह जाँच इस्तेमाल नहीं हो सकी"),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onErrorContainer,
+            Ui.t(lang, "A general place to start (a guess, not a finding about this machine)",
+                "शुरू करने की एक आम जगह (अनुमान, इस मशीन के बारे में निष्कर्ष नहीं)"),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        // Say which channel had the problem: the advice for the sound is not the advice for the vibration.
-        Explainer.visibleProblems(result.problems).forEach { p ->
-            val prefix = p.channel?.let { Explainer.channelName(it, lang) + ": " }.orEmpty()
-            Text(
-                prefix + Explainer.problemText(p.code, lang, p.channel),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-        }
+        Text(pointer, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Text(
-        Ui.t(lang, "Nothing was saved.", "कुछ भी सहेजा नहीं गया।"),
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
+}
+
+/** One odd check is not a trend: ask for a repeat before anyone acts, which keeps false alarms cheap. */
+@Composable
+private fun RepeatCheckCard(lang: Language) {
+    KCard(container = MaterialTheme.colorScheme.surfaceVariant) {
+        Text(
+            Ui.t(lang, "Check again now, holding the phone the same way. If it still shows a change, call a mechanic.",
+                "अभी फिर से जाँचें, फ़ोन को पहले जैसा पकड़कर। फिर भी बदलाव दिखे तो मैकेनिक को बुलाएँ।"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable
+private fun Rejected(result: ResultUi.Rejected, lang: Language) {
+    val context = LocalContext.current
+    // Duplicates are removed and a blocked microphone replaces the "could not feel it" line for that channel.
+    // A blocked microphone leads: it needs a settings change before any retry can work, and the button below then matches the headline.
+    val problems = Explainer.visibleProblems(result.problems).sortedBy { if (it.code == ProblemCode.MICROPHONE_BLOCKED) 0 else 1 }
+    val text = rejectedText(problems, lang)
+    RejectedCard(text.headline, text.instruction, lang)
+    if (problems.firstOrNull()?.code == ProblemCode.MICROPHONE_BLOCKED) {
+        SecondaryButton(
+            Ui.t(lang, "Open microphone settings", "माइक्रोफ़ोन सेटिंग खोलें"),
+            onClick = { openAppSettings(context) },
+        )
+    }
+    if (text.details.isNotEmpty()) MoreDetails(text.details, lang)
+}
+
+/**
+ * One problem as the headline with its instruction under it, an open ring (a check that gave nothing, not an alarm)
+ * and the plain fact that nothing was saved.
+ */
+@Composable
+private fun RejectedCard(headline: String, instruction: String?, lang: Language) {
+    val palette = statusPalette(CheckStatus.SIGNAL_LOST)
+    KCard(modifier = Modifier.mergedRow().asAnnouncedHeading(), container = palette.container) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatusGlyph(CheckStatus.SIGNAL_LOST, size = REJECTED_GLYPH_SIZE)
+            Text(
+                headline,
+                style = MaterialTheme.typography.headlineSmall,
+                color = palette.onContainer,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (instruction != null) {
+            Text(instruction, style = MaterialTheme.typography.bodyMedium, color = palette.onContainer)
+        }
+        Text(
+            Ui.t(lang, "Nothing was saved.", "कुछ भी सहेजा नहीं गया।"),
+            style = MaterialTheme.typography.bodyLarge,
+            color = palette.onContainer,
+        )
+    }
+}
+
+/** The other problems and the long text, behind a 56 dp action. Plain show and hide: no animation. */
+@Composable
+private fun MoreDetails(lines: List<String>, lang: Language) {
+    var isExpanded by rememberSaveable { mutableStateOf(false) }
+    val state = if (isExpanded) Ui.t(lang, "Expanded", "खुला") else Ui.t(lang, "Collapsed", "बंद")
+    TextAction(
+        text = if (isExpanded) Ui.t(lang, "Hide details", "जानकारी छिपाएँ") else Ui.t(lang, "More details", "और जानकारी"),
+        onClick = { isExpanded = !isExpanded },
+        modifier = Modifier.semantics { stateDescription = state },
+    )
+    if (isExpanded) {
+        KCard {
+            lines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
+        }
+    }
+}
+
+/** Say which channel had the problem: the advice for the sound is not the advice for the vibration. */
+private fun channelPrefix(problem: Problem, lang: Language): String =
+    problem.channel?.let { Explainer.channelName(it, lang) + ": " }.orEmpty()
+
+private fun problemLine(problem: Problem, lang: Language): String =
+    channelPrefix(problem, lang) + Explainer.problemText(problem.code, lang, problem.channel)
+
+/** What a rejected check shows: the headline, the one instruction under it (if any), and the rest for "More details". */
+private data class RejectedText(val headline: String, val instruction: String?, val details: List<String>)
+
+/**
+ * The first sentence of the first visible problem is the headline, and the next sentence of that same problem is
+ * the instruction under it. Every other sentence and every other problem goes to [RejectedText.details]. A first
+ * sentence longer than [HEADLINE_MAX_WORDS] words (or none) gives the plain headline, and the whole text goes to
+ * the details. An instruction longer than [INSTRUCTION_MAX_WORDS] words stays in the details too. The rule counts
+ * sentences and words, so English and Hindi get the same structure for the same problem.
+ */
+private fun rejectedText(problems: List<Problem>, lang: Language): RejectedText {
+    val generic = Ui.t(lang, "That check could not be used", "यह जाँच इस्तेमाल नहीं हो सकी")
+    val first = problems.firstOrNull() ?: return RejectedText(generic, null, emptyList())
+    val sentences = splitSentences(Explainer.problemText(first.code, lang, first.channel))
+    val lead = sentences.firstOrNull()?.takeIf { wordCount(it) <= HEADLINE_MAX_WORDS }
+        ?: return RejectedText(generic, null, problems.map { problemLine(it, lang) })
+    val instruction = sentences.getOrNull(1)?.takeIf { wordCount(it) <= INSTRUCTION_MAX_WORDS }
+    val remaining = sentences.drop(if (instruction == null) 1 else 2).joinToString(" ")
+    val prefix = channelPrefix(first, lang)
+    val firstDetails = if (remaining.isEmpty()) emptyList() else listOf(prefix + remaining)
+    val others = problems.drop(1).map { problemLine(it, lang) }
+    return RejectedText(prefix + lead, instruction, firstDetails + others)
+}
+
+/** Splits at a full stop, question mark, exclamation mark or Hindi danda followed by a space. */
+private fun splitSentences(text: String): List<String> =
+    text.split(SENTENCE_BREAK).map { it.trim() }.filter { it.isNotEmpty() }
+
+private fun wordCount(text: String): Int = text.split(' ').count { it.isNotBlank() }
+
+/** The failure sentence in the language chosen now. A reason this version does not know shows the message it arrived with. */
+private fun failureMessage(result: ResultUi.Failed, lang: Language): String =
+    if (result.reason == FailureReason.UNKNOWN) {
+        // The reason comes from the phone's system in English; label it so a Hindi reader knows what it is.
+        Ui.t(lang, "Technical detail:", "तकनीकी जानकारी (अंग्रेज़ी में):") + " " + result.message
+    } else {
+        Ui.t(lang, result.reason.en, result.reason.hi)
+    }
+
+@Composable
 private fun Failed(result: ResultUi.Failed, lang: Language) {
-    KCard(container = MaterialTheme.colorScheme.errorContainer) {
+    KCard(modifier = Modifier.mergedRow().asAnnouncedHeading(), container = MaterialTheme.colorScheme.errorContainer) {
         Text(
             Ui.t(lang, "Something went wrong", "कुछ गड़बड़ हो गई"),
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onErrorContainer,
         )
         Text(
-            Ui.t(lang, "The check could not be completed. Try again.", "जाँच पूरी नहीं हो सकी। फिर से कोशिश करें।"),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onErrorContainer,
-        )
-        // The reason comes from the phone's system in English; label it so a Hindi reader knows what it is.
-        Text(
-            Ui.t(lang, "Technical detail:", "तकनीकी जानकारी (अंग्रेज़ी में):") + " " + result.message,
-            style = MaterialTheme.typography.bodySmall,
+            failureMessage(result, lang),
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onErrorContainer,
         )
     }
 }
 
-private val MIN_RING = 140.dp
-private val MAX_RING = 220.dp
+/** The ring's digit is sized from the ring, not from the system font, so it stays inside the ring on a short phone. */
+@Composable
+private fun ringDigitStyle(ring: Dp): TextStyle =
+    TextStyle(fontSize = with(LocalDensity.current) { (ring * RING_DIGIT_FRACTION).toSp() }, fontWeight = FontWeight.Bold)
 
 /** A ring sized to the screen: the recording screen has to fit its ring, two meters and a hint on a small phone. */
 @Composable
 private fun ringSize(heightFraction: Float): Dp =
     (LocalConfiguration.current.screenHeightDp * heightFraction).dp.coerceIn(MIN_RING, MAX_RING)
-
-/** The ring's digit is sized from the ring, not from the system font, so it stays inside the ring at a very large font. */
-@Composable
-private fun ringDigitSize(ring: Dp): TextUnit = with(LocalDensity.current) { (ring * 0.4f).toSp() }
