@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,6 +38,7 @@ import app.kaan.domain.CheckRecord
 import app.kaan.domain.CheckStatus
 import app.kaan.domain.Explainer
 import app.kaan.domain.Language
+import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.KaanTheme
 import app.kaan.ui.theme.StatusGlyph
 import app.kaan.ui.theme.drawStatus
@@ -57,6 +60,12 @@ private const val CLIP_SCORE = 3.0
 
 /** The later half of the checks must differ from the earlier half by this much (in score units) to count as a trend. */
 private const val TREND_MARGIN = 0.15
+
+/** Fewer real readings than this say nothing about direction: two halves of one or two checks are just noise. */
+private const val MIN_TREND_READINGS = 4
+
+/** Space between the two buttons that step through the checks. */
+private val STEP_BUTTON_GAP = 8.dp
 
 /** A status shape fills at most this share of the gap between two points, so neighbours do not overlap. */
 private const val GLYPH_SPACING_SHARE = 0.9f
@@ -107,9 +116,10 @@ private class ChartScale(
  * machine's normal, not a health or severity gauge, and the caption says so. Only the newest
  * [CHART_MAX_POINTS] checks are drawn, so every point can be its status shape (never only a colour);
  * the two dashed and solid lines are the "a little different" and "clearly different" levels, and
- * tapping a point reads out that check in words. For a screen reader the chart is one item that says
- * which way the checks are moving and offers Previous check and Next check actions, so no touch
- * gesture is needed. The selected reading under the chart is announced when it changes.
+ * tapping a point reads out that check in words. A point is a thin tap target, so two full-size buttons
+ * under the chart step to the earlier or later check. For a screen reader the chart is one item that says
+ * which way the checks are moving and offers the same two steps as actions, so no touch gesture is
+ * needed. The selected reading under the chart is announced when it changes; the buttons are not.
  */
 @Composable
 fun TrendChart(records: List<CheckRecord>, lang: Language, modifier: Modifier = Modifier) {
@@ -139,6 +149,7 @@ fun TrendChart(records: List<CheckRecord>, lang: Language, modifier: Modifier = 
             onPick = { selected = it },
         )
         SelectedReading(chosen.status, "$statusWord · $ago")
+        StepButtons(pick = pick, last = shown.lastIndex, lang = lang, onPick = { selected = it })
         Text(
             captionText(lang, hasOlder = records.size > shown.size),
             style = MaterialTheme.typography.bodyMedium,
@@ -177,8 +188,8 @@ private fun TrendCanvas(shown: List<CheckRecord>, total: Int, pick: Int, lang: L
     )
     val yMax = max(MIN_Y_MAX, shown.maxOf { it.score }.coerceAtMost(CLIP_SCORE) * 1.1)
     val description = chartDescription(shown, total, lang)
-    val previousLabel = Ui.t(lang, "Previous check", "पिछली जाँच")
-    val nextLabel = Ui.t(lang, "Next check", "अगली जाँच")
+    val previousLabel = earlierCheckLabel(lang)
+    val nextLabel = laterCheckLabel(lang)
     val last = shown.lastIndex
 
     // No padding modifier: the margin lives inside the drawing (see ChartScale), so the semantics and the
@@ -208,6 +219,35 @@ private fun TrendCanvas(shown: List<CheckRecord>, total: Int, pick: Int, lang: L
         drawGuides(scale, colors)
         drawTrendLine(shown, scale, colors.line)
         drawPoints(shown, pick, scale, fills, marks, colors.ring)
+    }
+}
+
+/** One name for each step, shared by the visible buttons and the screen-reader actions. */
+private fun earlierCheckLabel(lang: Language): String = Ui.t(lang, "Earlier check", "पिछली जाँच")
+
+private fun laterCheckLabel(lang: Language): String = Ui.t(lang, "Later check", "अगली जाँच")
+
+/**
+ * Two equal, full-size text buttons that step the selection, for people who cannot hit the thin point
+ * columns. At either end the button that cannot move is disabled, so it looks and acts unavailable.
+ * Not a live region: the reading above them is the one that is announced.
+ */
+@Composable
+private fun StepButtons(pick: Int, last: Int, lang: Language, onPick: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(STEP_BUTTON_GAP)) {
+        StepButton(earlierCheckLabel(lang), isEnabled = pick > 0, modifier = Modifier.weight(1f)) {
+            moveSelection(pick, -1, last, onPick)
+        }
+        StepButton(laterCheckLabel(lang), isEnabled = pick < last, modifier = Modifier.weight(1f)) {
+            moveSelection(pick, 1, last, onPick)
+        }
+    }
+}
+
+@Composable
+private fun StepButton(label: String, isEnabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = isEnabled, modifier = modifier.heightIn(min = Dimens.touch)) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -276,12 +316,12 @@ private fun SelectedReading(status: CheckStatus, text: String) {
 
 /**
  * Which way the distance from normal is moving: the later half of the checks against the earlier half.
- * Checks where the machine was not felt carry no distance, so they are left out; with fewer than two
- * real readings there is no trend to state.
+ * Checks where the machine was not felt carry no distance, so they are left out; with fewer than
+ * [MIN_TREND_READINGS] real readings there is no trend to state.
  */
 private fun trendOf(shown: List<CheckRecord>): Trend? {
     val scores = shown.filter { it.status != CheckStatus.SIGNAL_LOST }.map { it.score }
-    if (scores.size < 2) return null
+    if (scores.size < MIN_TREND_READINGS) return null
     val half = max(1, scores.size / 2)
     val change = scores.takeLast(half).average() - scores.take(half).average()
     return when {
@@ -291,14 +331,19 @@ private fun trendOf(shown: List<CheckRecord>): Trend? {
     }
 }
 
+/** No direction under [MIN_TREND_READINGS] checks: the sentence says so instead of guessing. No full stop; the caller adds it. */
 private fun trendSentence(shown: List<CheckRecord>, lang: Language): String? {
     val n = shown.size
+    if (n < MIN_TREND_READINGS) {
+        return Ui.t(lang, "Only $n checks so far, too few to see a direction", "अभी सिर्फ़ $n जाँचें हुई हैं, दिशा समझने के लिए बहुत कम")
+    }
     return when (trendOf(shown)) {
         null -> null
         Trend.FURTHER -> Ui.t(lang, "Getting further from this machine's normal over the last $n checks", "पिछली $n जाँचों में मशीन सामान्य स्थिति से दूर जा रही है")
         Trend.CLOSER -> Ui.t(lang, "Getting closer to this machine's normal over the last $n checks", "पिछली $n जाँचों में मशीन सामान्य स्थिति के पास आ रही है")
         Trend.BACK_NEAR_NORMAL -> Ui.t(lang, "Back near this machine's normal over the last $n checks", "पिछली $n जाँचों में मशीन फिर सामान्य स्थिति के पास है")
-        Trend.STEADY -> Ui.t(lang, "Staying about the same over the last $n checks", "पिछली $n जाँचों में मशीन लगभग एक जैसी रही")
+        // Says the checks resemble each other, not that things are fine: a run of clearly different checks is steady too.
+        Trend.STEADY -> Ui.t(lang, "The latest checks are similar to each other", "हाल की जाँचें एक-दूसरे जैसी हैं")
     }
 }
 

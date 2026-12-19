@@ -26,6 +26,7 @@ import app.kaan.ui.MachineScreen
 import app.kaan.ui.OnboardingScreen
 import app.kaan.ui.ResultScreen
 import app.kaan.ui.Ui
+import app.kaan.ui.asHeading
 import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.KaanTheme
 
@@ -93,7 +94,13 @@ fun KaanRoot(c: AppController) {
         val lang = c.language
         AlertDialog(
             onDismissRequest = c::keepRecording,
-            title = { Text(Ui.t(lang, "Stop this recording?", "यह रिकॉर्डिंग रोकें?"), style = MaterialTheme.typography.headlineSmall) },
+            title = {
+                Text(
+                    Ui.t(lang, "Stop this recording?", "यह रिकॉर्डिंग रोकें?"),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.asHeading(),
+                )
+            },
             text = { Text(Ui.t(lang, "Nothing will be saved.", "कुछ भी सहेजा नहीं जाएगा।"), style = MaterialTheme.typography.bodyLarge) },
             confirmButton = {
                 TextButton(onClick = c::cancelScan, modifier = Modifier.heightIn(min = Dimens.touch)) {

@@ -66,16 +66,18 @@ fun MachineScreen(c: AppController, machineId: String) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmRelearn by remember { mutableStateOf(false) }
     var permissionDenied by remember { mutableStateOf(false) }
+    var micAllowedHint by remember { mutableStateOf(false) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionDenied = !granted
-        // The user is still holding the phone to tap Allow, so a countdown must not start by itself:
-        // say what to do next and wait for the next tap.
-        if (granted) c.tell(micAllowedMessage(machine, c.language))
+        // The user is still holding the phone to tap Allow, so a countdown must not start by itself and a
+        // dialog would cost an extra tap: show a card on this screen and wait for the next tap on the button.
+        micAllowedHint = granted
     }
 
     // The microphone is asked for here, at the moment it is needed, not when the app opens.
     fun begin() {
+        micAllowedHint = false
         val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (ok) c.startCheck(machineId) else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
@@ -94,7 +96,7 @@ fun MachineScreen(c: AppController, machineId: String) {
                     recordNormalLabel(machine, lang),
                     onClick = ::begin,
                 )
-                else -> PrimaryButton(Ui.t(lang, "Check now (30 seconds)", "अभी जाँचें (30 सेकंड)"), onClick = ::begin)
+                else -> PrimaryButton(checkNowLabel(lang), onClick = ::begin)
             }
         },
     ) {
@@ -110,6 +112,8 @@ fun MachineScreen(c: AppController, machineId: String) {
 
         // First, where it cannot be missed: the record button is at the bottom and this is why it seemed to do nothing.
         if (permissionDenied) PermissionNeeded(lang) { openAppSettings(context) }
+        // Gone as soon as a check starts or the user leaves this screen (the state lives with the screen).
+        if (micAllowedHint && !permissionDenied) MicAllowedCard(micAllowedMessage(machine, lang))
         if (machine.isSample) SampleBanner(lang)
 
         if (!machine.baselineComplete) {
@@ -126,26 +130,10 @@ fun MachineScreen(c: AppController, machineId: String) {
     }
 
     if (confirmRelearn) {
-        AlertDialog(
-            onDismissRequest = { confirmRelearn = false },
-            title = { Text(Ui.t(lang, "Learn normal again?", "सामान्य स्थिति फिर से सिखाएँ?"), style = MaterialTheme.typography.headlineSmall) },
-            text = {
-                Text(
-                    Ui.t(lang, "Use this after a repair or if the first checks were taken in a different state. The history is kept; Kaan will ask for ${CheckEngine.BASELINE_CHECKS} new normal checks.",
-                        "मरम्मत के बाद या पहली जाँचें किसी और स्थिति में ली गई हों तो यह करें। इतिहास बना रहेगा; Kaan ${CheckEngine.BASELINE_CHECKS} नई सामान्य जाँचें माँगेगा।"),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { confirmRelearn = false; c.resetBaseline(machineId) }, modifier = Modifier.heightIn(min = Dimens.touch)) {
-                    Text(Ui.t(lang, "Start again", "फिर से शुरू करें"), style = MaterialTheme.typography.labelLarge)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmRelearn = false }, modifier = Modifier.heightIn(min = Dimens.touch)) {
-                    Text(Ui.t(lang, "Cancel", "रद्द करें"), style = MaterialTheme.typography.labelLarge)
-                }
-            },
+        RelearnDialog(
+            lang = lang,
+            onConfirm = { confirmRelearn = false; c.resetBaseline(machineId) },
+            onDismiss = { confirmRelearn = false },
         )
     }
 
@@ -181,12 +169,15 @@ private fun recordNormalLabel(machine: Machine, lang: Language): String {
     )
 }
 
+/** The label of the one button once the machine's normal is learned. Also used to tell the user which button to tap. */
+private fun checkNowLabel(lang: Language): String = Ui.t(lang, "Check now (30 seconds)", "अभी जाँचें (30 सेकंड)")
+
 /**
  * Shown after the microphone is allowed for the first time: names the button to tap once the phone is in
  * place. It says "allowed", not "on", because nothing is recording until that button is tapped.
  */
 private fun micAllowedMessage(machine: Machine, lang: Language): String {
-    val button = if (machine.baselineComplete) Ui.t(lang, "Check now", "अभी जाँचें") else recordNormalLabel(machine, lang)
+    val button = if (machine.baselineComplete) checkNowLabel(lang) else recordNormalLabel(machine, lang)
     return Ui.t(
         lang,
         "Microphone allowed. Place the phone on the machine, then tap $button.",
@@ -194,11 +185,59 @@ private fun micAllowedMessage(machine: Machine, lang: Language): String {
     )
 }
 
+/**
+ * A polite live region with no button and no countdown: the card appears after the permission prompt, so a
+ * screen reader must say it without being asked, and it costs no extra tap (a dialog would).
+ */
+@Composable
+private fun MicAllowedCard(text: String) {
+    KCard(modifier = Modifier.announce()) {
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun RelearnDialog(lang: Language, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                Ui.t(lang, "Learn normal again?", "सामान्य स्थिति फिर से सिखाएँ?"),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.asHeading(),
+            )
+        },
+        text = {
+            Text(
+                Ui.t(lang, "Use this after a repair or if the first checks were taken in a different state. The history is kept; Kaan will ask for ${CheckEngine.BASELINE_CHECKS} new normal checks.",
+                    "मरम्मत के बाद या पहली जाँचें किसी और स्थिति में ली गई हों तो यह करें। इतिहास बना रहेगा; Kaan ${CheckEngine.BASELINE_CHECKS} नई सामान्य जाँचें माँगेगा।"),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = Dimens.touch)) {
+                Text(Ui.t(lang, "Start again", "फिर से शुरू करें"), style = MaterialTheme.typography.labelLarge)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = Dimens.touch)) {
+                Text(Ui.t(lang, "Cancel", "रद्द करें"), style = MaterialTheme.typography.labelLarge)
+            }
+        },
+    )
+}
+
 @Composable
 private fun DeleteDialog(machine: Machine, lang: Language, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(Ui.t(lang, "Delete ${machine.name}?", "${machine.name} हटाएँ?"), style = MaterialTheme.typography.headlineSmall) },
+        title = {
+            Text(
+                Ui.t(lang, "Delete ${machine.name}?", "${machine.name} हटाएँ?"),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.asHeading(),
+            )
+        },
         text = {
             Text(
                 Ui.t(lang, "Its learned normal and its history will be removed from this phone.", "इसकी सीखी हुई सामान्य स्थिति और इतिहास इस फ़ोन से हट जाएँगे।"),
@@ -262,11 +301,13 @@ private fun LearningCard(machine: Machine, lang: Language) {
                 "$total में से ${machine.baselineChecks} सामान्य जाँचें हो चुकीं",
             ),
         )
+        // The dots already say this aloud, so the same words are shown but not spoken a second time.
         Text(
             Ui.t(lang, "${machine.baselineChecks} of $total normal checks done.",
                 "$total में से ${machine.baselineChecks} सामान्य जाँचें हो चुकीं।"),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clearAndSetSemantics {},
         )
         Text(
             Ui.t(lang, "3 quick checks, about 2 minutes. After the third, Kaan can answer.",
