@@ -48,7 +48,10 @@ private val HERO_GLYPH_SIZE = 88.dp
 private val HERO_BORDER_WIDTH = 3.dp
 private val HERO_GAP = 16.dp
 
-/** Above this text scale the hero stacks the glyph over the word, with a smaller glyph. */
+/**
+ * At this text scale or above the hero stacks the glyph over the word, with a smaller glyph.
+ * 1.3 is the largest setting on Android 11, so the test is ">=", not ">".
+ */
 private const val HERO_STACK_FONT_SCALE = 1.3f
 private val HERO_GLYPH_SIZE_STACKED = 64.dp
 private val HERO_GAP_STACKED = 8.dp
@@ -135,7 +138,7 @@ fun StatusPill(status: CheckStatus, lang: Language, modifier: Modifier = Modifie
 @Composable
 fun StatusHero(status: CheckStatus, lang: Language, headline: String, detail: String?, modifier: Modifier = Modifier) {
     val p = statusPalette(status)
-    val isStacked = LocalDensity.current.fontScale > HERO_STACK_FONT_SCALE
+    val isStacked = LocalDensity.current.fontScale >= HERO_STACK_FONT_SCALE
     KCard(
         modifier = modifier.mergedRow().asAnnouncedHeading(),
         container = p.container,

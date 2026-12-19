@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import app.kaan.AppController
 import app.kaan.Screen
@@ -191,31 +192,58 @@ private fun needsLook(machine: Machine): Boolean {
 /** A machine has a scored check once its normal is learned and at least one check was taken after that. */
 private fun hasScoredCheck(machine: Machine): Boolean = machine.baselineComplete && machine.checks.isNotEmpty()
 
+/** Worst first: a machine that changed outranks one to watch, which outranks one whose signal was lost. */
+private val FLAG_SEVERITY_ORDER = listOf(CheckStatus.CHANGED, CheckStatus.WATCH, CheckStatus.SIGNAL_LOST)
+
+/**
+ * The latest status of the worst flagged real machine in [machines] (changed, then to watch, then signal
+ * lost), or null when none is flagged. It picks the shape of the summary glyph, so the line never draws the
+ * "to watch" shape for a machine that changed. Pure, so it can be tested without a screen.
+ */
+internal fun worstFlaggedStatus(machines: List<Machine>): CheckStatus? {
+    val flagged = machines
+        .filter { !it.isSample && needsLook(it) }
+        .mapNotNull { it.checks.lastOrNull()?.status }
+        .toSet()
+    return FLAG_SEVERITY_ORDER.firstOrNull { it in flagged }
+}
+
 /** How many machines, and how many need a look: the first thing the owner of several machines wants. */
 @Composable
 private fun Summary(machines: List<Machine>, lang: Language) {
     val real = machines.filterNot { it.isSample }
     val needLook = real.count { needsLook(it) }
     val checked = real.count { hasScoredCheck(it) }
+    val worstFlagged = worstFlaggedStatus(real)
     Row(Modifier.mergedRow(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (needLook > 0) StatusGlyph(CheckStatus.WATCH, size = SUMMARY_GLYPH_SIZE)
+        if (worstFlagged != null) StatusGlyph(worstFlagged, size = SUMMARY_GLYPH_SIZE)
         Text(summaryText(real.size, needLook, checked, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
 /**
- * The first line of Home. It must never read as an all-clear: with no scored check yet it says "not checked
- * yet", and "none flagged" is tied to the last check, not to how the machines are now. [checked] is how many
- * real machines have a scored (non-baseline) check. Pure, so it can be tested without a screen.
+ * The first line of Home. It must never read as an all-clear, and it states only a fact about checks, never a
+ * verdict on a machine. [checked] is how many of the [total] real machines have a scored (non-baseline)
+ * check, and [needLook] how many of those are flagged.
+ * - Some flagged: "N machines, K to look at".
+ * - None checked yet: "N machines, not checked yet".
+ * - Every machine checked, none flagged: "N machines, none flagged in the last check".
+ * - Only some checked, none flagged: "C of N checked, none flagged" (the others have not been checked).
+ * Pure, so it can be tested without a screen.
  */
 internal fun summaryText(total: Int, needLook: Int, checked: Int, lang: Language): String = when {
     total == 0 -> Ui.t(lang, "Example machine", "उदाहरण मशीन")
     needLook > 0 -> Ui.t(lang, "$total ${machineWord(total)}, $needLook to look at", "$total मशीन, $needLook को देखना है")
-    checked == 0 -> Ui.t(lang, "$total ${machineWord(total)}, not checked yet", "$total मशीन, अभी जाँच नहीं हुई")
-    else -> Ui.t(
+    checked <= 0 -> Ui.t(lang, "$total ${machineWord(total)}, not checked yet", "$total मशीन, अभी जाँच नहीं हुई")
+    checked >= total -> Ui.t(
         lang,
         "$total ${machineWord(total)}, none flagged in the last check",
-        "$total मशीन, पिछली जाँच में किसी को देखने की ज़रूरत नहीं",
+        "$total मशीन, पिछली जाँच में किसी में बदलाव नहीं दिखा",
+    )
+    else -> Ui.t(
+        lang,
+        "$checked of $total checked, none flagged",
+        "$total में से $checked जाँची गईं, किसी में बदलाव नहीं दिखा",
     )
 }
 
@@ -406,7 +434,7 @@ private fun AddMachineDialog(lang: Language, onDismiss: () -> Unit, onAdd: (Stri
         title = { Text(Ui.t(lang, "Add machine", "मशीन जोड़ें"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.asHeading()) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                NameField(lang, name, onChange = { name = it }, onDone = submit)
+                NameField(lang, name, onChange = { name = it })
                 Text(Ui.t(lang, "Type", "प्रकार"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 KindPicker(lang, kind, onPick = { kind = it })
             }
@@ -424,9 +452,15 @@ private fun AddMachineDialog(lang: Language, onDismiss: () -> Unit, onAdd: (Stri
     )
 }
 
-/** The name field: each word starts with a capital, and the keyboard's Done key adds the machine. */
+/**
+ * The name field: each word starts with a capital. The keyboard's Done key only closes the keyboard (it clears
+ * focus); it never adds the machine, because a user who taps Done to put the keyboard away has not chosen a
+ * type yet. The Add button is the only way to submit.
+ */
 @Composable
-private fun NameField(lang: Language, name: String, onChange: (String) -> Unit, onDone: () -> Unit) {
+private fun NameField(lang: Language, name: String, onChange: (String) -> Unit) {
+    // Read here, inside the dialog's own composition, so it is the dialog window's focus manager.
+    val focusManager = LocalFocusManager.current
     OutlinedTextField(
         value = name,
         onValueChange = onChange,
@@ -435,25 +469,26 @@ private fun NameField(lang: Language, name: String, onChange: (String) -> Unit, 
         textStyle = MaterialTheme.typography.bodyLarge,
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.Words),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
         modifier = Modifier.fillMaxWidth(),
     )
 }
 
+/** At this text scale or above the picker is one column. 1.3 is the largest setting on Android 11, so the test is ">=". */
 private const val PICKER_SINGLE_COLUMN_FONT_SCALE = 1.3f
 
 /** The six machine types as big single-choice tiles, grouped so a screen reader says "1 of 6" and so on. */
 @Composable
 private fun KindPicker(lang: Language, kind: MachineKind, onPick: (MachineKind) -> Unit) {
     // One tile per row at large text: a two-column tile is too narrow for 'Compressor' and breaks mid-word.
-    val columns = if (LocalDensity.current.fontScale > PICKER_SINGLE_COLUMN_FONT_SCALE) 1 else 2
+    val columns = if (LocalDensity.current.fontScale >= PICKER_SINGLE_COLUMN_FONT_SCALE) 1 else 2
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         MachineKind.entries.chunked(columns).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 row.forEach { k ->
                     ChoiceTile(Ui.kindName(k, lang), selected = k == kind, onClick = { onPick(k) }, modifier = Modifier.weight(1f))
                 }
-                if (row.size == 1) Box(Modifier.weight(1f))
+                if (row.size == 1 && columns > 1) Box(Modifier.weight(1f))
             }
         }
     }

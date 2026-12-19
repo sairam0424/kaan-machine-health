@@ -54,7 +54,10 @@ import app.kaan.ui.asHeading
 import app.kaan.ui.paneTitled
 import app.kaan.ui.theme.Dimens
 
-/** Above this text scale the language switch moves to its own row so the title gets the full width. */
+/**
+ * At this text scale or above the language switch moves to its own row so the title gets the full width.
+ * 1.3 is the largest setting on Android 11, so the test is ">=", not ">".
+ */
 private const val LARGE_TEXT_SCALE = 1.3f
 
 /** Screens narrower than this (dp) also get the language switch on its own row: a 360 dp phone cannot fit both. */
@@ -130,7 +133,7 @@ fun ScreenFrame(
  */
 @Composable
 private fun PinnedBottomBar(content: @Composable ColumnScope.() -> Unit) {
-    val isLargeText = LocalDensity.current.fontScale > LARGE_TEXT_SCALE
+    val isLargeText = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
     val barScroll = rememberScrollState()
     val maxBarHeight = (LocalConfiguration.current.screenHeightDp * BOTTOM_BAR_MAX_HEIGHT_FRACTION).dp
     val sizeModifier = if (isLargeText) Modifier.heightIn(max = maxBarHeight).verticalScroll(barScroll) else Modifier
@@ -156,7 +159,7 @@ private fun TopBar(
     backLabel: String,
     menu: List<MenuAction>,
 ) {
-    val isLargeText = LocalDensity.current.fontScale > LARGE_TEXT_SCALE
+    val isLargeText = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
     val isNarrow = LocalConfiguration.current.screenWidthDp < NARROW_SCREEN_WIDTH_DP
     val isToggleStacked = isLargeText || isNarrow
     Column(Modifier.fillMaxWidth()) {
