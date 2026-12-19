@@ -59,7 +59,8 @@ class LifecycleEndToEndTest {
         assertTrue(reloaded.unreadableFiles.isEmpty())
         val machine = reloaded.machines.single()
         assertEquals(
-            listOf(CheckStatus.NORMAL, CheckStatus.CHANGED, CheckStatus.SIGNAL_LOST, CheckStatus.NORMAL),
+            // The second check is a strong change after a normal one: shown as WATCH until a repeat agrees (see Confirmation).
+            listOf(CheckStatus.NORMAL, CheckStatus.WATCH, CheckStatus.SIGNAL_LOST, CheckStatus.NORMAL),
             machine.checks.map { it.status },
         )
         assertEquals(listOf(200L, 300L, 400L, 600L), machine.checks.map { it.atEpochMs })

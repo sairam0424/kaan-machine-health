@@ -35,6 +35,10 @@ class HindiCoverageTest {
             }
         }
         for (code in ProblemCode.entries) for (channel in listOf(null, Channel.VIBRATION, Channel.SOUND)) add(Explainer.problemText(code, Language.HI, channel))
+        for (level in EvidenceLevel.entries) for (flat in listOf(false, true)) {
+            val flagged = record(CheckStatus.CHANGED, Channel.VIBRATION, 70.0, 9.0, flat).copy(evidence = level)
+            EvidenceStrength.line(flagged, Language.HI)?.let { add(it) }
+        }
         add(Explainer.repeatAdvice(Language.HI))
         add(Explainer.footer(Language.HI))
     }

@@ -44,7 +44,9 @@ import app.kaan.FailureReason
 import app.kaan.ResultUi
 import app.kaan.Screen
 import app.kaan.domain.CheckEngine
+import app.kaan.domain.CheckRecord
 import app.kaan.domain.CheckStatus
+import app.kaan.domain.EvidenceStrength
 import app.kaan.domain.Explainer
 import app.kaan.domain.Language
 import app.kaan.domain.LevelReading
@@ -515,7 +517,7 @@ private fun Scored(result: ResultUi.Scored, lang: Language) {
         }
     }
     if (record.status == CheckStatus.CHANGED) e.pointerLine?.let { PointerCard(it, lang) }
-    if (isFlagged) RepeatCheckCard(lang)
+    if (isFlagged) RepeatCheckCard(record, lang)
     Text(e.footer, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(
         Ui.t(lang, "Kaan can raise false alarms and can miss real problems. Your own ears and a mechanic's check come first.",
@@ -541,8 +543,12 @@ private fun PointerCard(pointer: String, lang: Language) {
 
 /** One odd check is not a trend: ask for a repeat before anyone acts, which keeps false alarms cheap. */
 @Composable
-private fun RepeatCheckCard(lang: Language) {
+private fun RepeatCheckCard(record: CheckRecord, lang: Language) {
     KCard(container = MaterialTheme.colorScheme.surfaceVariant) {
+        // How much evidence there is, as a word with the number it rests on; never a percentage.
+        EvidenceStrength.line(record, lang)?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        }
         Text(
             Ui.t(lang, "Check again now, holding the phone the same way. If it still shows a change, call a mechanic.",
                 "अभी फिर से जाँचें, फ़ोन को पहले जैसा पकड़कर। फिर भी बदलाव दिखे तो मैकेनिक को बुलाएँ।"),

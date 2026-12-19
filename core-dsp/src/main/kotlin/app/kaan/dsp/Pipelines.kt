@@ -13,6 +13,13 @@ class ChannelResult(
      * this number so a person calibrating reads the value the app judged. Zero when a caller did not supply it.
      */
     val rms: Double = 0.0,
+    /**
+     * For vibration: the share of the high-passed energy carried by each of the x, y and z axes (they sum to 1). It is
+     * logged to learn from real recordings, not used to judge a check: one study found that a loosely held sensor
+     * moves energy between axes, but that was a lab handle, not a phone, and an axis's share also depends on how the
+     * phone lies. Empty for sound.
+     */
+    val axisEnergyShare: List<Double> = emptyList(),
 )
 
 /**
@@ -67,12 +74,15 @@ class VibrationPipeline(
             filtered.copyOfRange(trim, filtered.size - trim)
         }
 
-        val spectra = axes.map { Welch.psd(it, fs, segmentLength) }
-        val summed = DoubleArray(spectra[0].psd.size) { k -> spectra.sumOf { it.psd[k] } }
-        val spectrum = Spectrum(spectra[0].freqHz, summed)
-
         val n = axes[0].size
         val magnitude = DoubleArray(n) { i -> sqrt(axes.sumOf { it[i] * it[i] }) }
+        // A knock or a touch shows up in all three axes at once: judge it on the magnitude, leave the same segments out of each axis.
+        val disturbance = Artefacts.disturbance(magnitude, (DISTURBANCE_WINDOW_SECONDS * fs).toInt(), segmentLength)
+        val spectra = axes.map { Welch.psd(it, fs, segmentLength, excluded = disturbance.excluded) }
+        val summed = DoubleArray(spectra[0].psd.size) { k -> spectra.sumOf { it.psd[k] } }
+        val spectrum = Spectrum(spectra[0].freqHz, summed)
+        // A frozen sensor repeats one reading on every axis at once; judged on the raw readings, before resampling smooths it.
+        val flatFraction = Artefacts.jointFlatRunFraction(STUCK_RUN_SAMPLES, x, y, z)
         val seconds = n / fs
         val gateRms = SignalStats.rms(magnitude)
         val quality = QualityGate.assess(
@@ -81,8 +91,13 @@ class VibrationPipeline(
             windowRms = SignalStats.windowRms(magnitude, fs.toInt()),
             clipFraction = 0.0,
             thresholds = thresholds,
+            disturbedFraction = disturbance.fraction,
+            flatFraction = flatFraction,
         )
-        return ChannelResult(SpectralProfile.from(spectrum, plan, analysisKey), quality, seconds, gateRms)
+        val energy = axes.map { axis -> axis.sumOf { it * it } }
+        val totalEnergy = energy.sum()
+        val axisShare = if (totalEnergy > 0.0) energy.map { it / totalEnergy } else emptyList()
+        return ChannelResult(SpectralProfile.from(spectrum, plan, analysisKey), quality, seconds, gateRms, axisShare)
     }
 
     /**
@@ -99,6 +114,15 @@ class VibrationPipeline(
     }
 
     companion object {
+        /** Length of the windows whose level is compared with their neighbours to find knocks and touches. */
+        private const val DISTURBANCE_WINDOW_SECONDS = 0.5
+
+        /**
+         * Identical consecutive readings, on all three axes at once, that count as a frozen sensor. One axis alone often
+         * repeats readings on a coarse sensor that sits still; all three together almost never do (see ArtefactsTest).
+         */
+        private const val STUCK_RUN_SAMPLES = 8
+
         /** Analysis rates a pipeline can be built for. The same phone must always map to the same one. */
         val CANONICAL_RATES_HZ = doubleArrayOf(400.0, 200.0, 100.0)
 
@@ -189,7 +213,11 @@ class AudioPipeline(
         }
         val mean = kept.average()
         val centred = DoubleArray(kept.size) { kept[it] - mean }
-        val spectrum = Welch.psd(centred, fs, segmentLength)
+        val disturbance = Artefacts.disturbance(centred, (DISTURBANCE_WINDOW_SECONDS * fs).toInt(), segmentLength)
+        val spectrum = Welch.psd(centred, fs, segmentLength, excluded = disturbance.excluded)
+        val allZero = kept.all { it == 0.0 }
+        // Digital silence in the middle of a recording (a buffer that was not filled); a wholly muted microphone is SILENT_INPUT instead.
+        val flatFraction = if (allZero) 0.0 else Artefacts.flatRunFraction(kept, (STUCK_RUN_SECONDS * fs).toInt())
         val seconds = kept.size / fs
         val gateRms = SignalStats.rms(centred)
         val quality = QualityGate.assess(
@@ -198,12 +226,20 @@ class AudioPipeline(
             windowRms = SignalStats.windowRms(centred, fs.toInt()),
             clipFraction = SignalStats.clipFraction(kept),
             thresholds = thresholds,
-            allSamplesZero = kept.all { it == 0.0 },
+            allSamplesZero = allZero,
+            disturbedFraction = disturbance.fraction,
+            flatFraction = flatFraction,
         )
         return ChannelResult(SpectralProfile.from(spectrum, plan, analysisKey), quality, seconds, gateRms)
     }
 
     companion object {
+        /** Windows of this length are compared with their neighbours to find voices and knocks. */
+        private const val DISTURBANCE_WINDOW_SECONDS = 0.25
+
+        /** Digital silence or any repeated value this long is dropped audio, not a machine. */
+        private const val STUCK_RUN_SECONDS = 0.01
+
         /** Placeholder gate (RMS relative to full scale); calibrate on idle-phone and real-machine recordings. */
         val DEFAULT_THRESHOLDS = QualityThresholds(minSeconds = 8.0, minRms = 0.002)
 

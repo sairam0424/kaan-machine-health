@@ -65,7 +65,9 @@ class CheckEngineTest {
     fun aLargeVibrationChangeIsReportedWithItsFrequencyRange() {
         val m = withBaseline()
         val out = assertIs<CheckOutcome.Scored>(CheckEngine.run(m, recording(90, a1x = 3.5), 30_000L))
-        assertEquals(CheckStatus.CHANGED, out.record.status)
+        // One strong check is shown as WATCH until a second one agrees (see Confirmation); the score and notes still say how far it is.
+        assertEquals(CheckStatus.WATCH, out.record.status)
+        assertTrue(out.record.awaitingConfirmation)
         val top = out.record.notes.first { it.channel == Channel.VIBRATION }
         assertTrue(24.0 >= top.lowHz && 24.0 < top.highHz, "band ${top.lowHz}-${top.highHz}")
         assertTrue(top.deltaDb > 6.0)
