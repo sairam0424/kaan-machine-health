@@ -17,8 +17,8 @@ android {
         // 2019 Realme 3 Pro may still run Android 9 or 10.
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.2.0"
+        versionCode = 2
+        versionName = "0.3.0"
     }
 
     buildFeatures {
@@ -30,9 +30,29 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The release key is read from the environment, never from the repository: set KAAN_KEYSTORE_FILE,
+    // KAAN_KEYSTORE_PASSWORD, KAAN_KEY_ALIAS and KAAN_KEY_PASSWORD to sign a release. Without them the
+    // release build is produced unsigned (it cannot be installed until it is signed).
+    val keystoreFile: String? = System.getenv("KAAN_KEYSTORE_FILE")
+    signingConfigs {
+        if (keystoreFile != null) {
+            create("release") {
+                storeFile = file(keystoreFile)
+                storePassword = System.getenv("KAAN_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KAAN_KEY_ALIAS")
+                keyPassword = System.getenv("KAAN_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 shrinks and optimises the code and drops unused resources: a smaller, faster app on a
+            // budget phone. Measure on this build, not on the debug one.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
 }
