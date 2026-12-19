@@ -23,18 +23,18 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.kaan.domain.CheckStatus
 import app.kaan.ui.levelBar
 import app.kaan.ui.spoken
 import app.kaan.ui.theme.KaanTheme
-import app.kaan.ui.theme.StatusGlyph
 
 /**
  * Width of the outline drawn around every empty track (ring, step dot, meter, change bar). The pale track
@@ -51,6 +51,13 @@ private val METER_TICK_OVERHANG = 5.dp
 private val METER_TICK_WIDTH = 2.dp
 private val METER_MIN_VISIBLE_FILL = 4.dp
 private val METER_GLYPH_SIZE = 20.dp
+private val METER_MARK_STROKE = 2.4.dp
+private const val METER_CHECK_START_X = 0.18f
+private const val METER_CHECK_START_Y = 0.54f
+private const val METER_CHECK_BEND_X = 0.42f
+private const val METER_CHECK_BEND_Y = 0.76f
+private const val METER_CHECK_END_X = 0.82f
+private const val METER_CHECK_END_Y = 0.26f
 
 /** The app icon's five sound bars, the middle one amber: the logo, and the picture for empty states. */
 @Composable
@@ -224,18 +231,40 @@ private fun DrawScope.drawMeterTick(at: Float, color: Color) {
 }
 
 /**
- * The state of a meter as shape plus word, never colour alone: a ticked circle when [good], an open ring
- * when not. The caller supplies the [text] in the user's language.
+ * The state of a live signal meter as shape plus word, never colour alone: a plain check mark when [good],
+ * an open ring when not. The mark is neutral on purpose (no status colour, not the machine-status glyphs),
+ * so a meter can never be read as a verdict on the machine. The caller supplies the [text] in the user's language.
  */
 @Composable
 fun MeterWord(good: Boolean, text: String, modifier: Modifier = Modifier) {
-    val status = if (good) CheckStatus.NORMAL else CheckStatus.SIGNAL_LOST
     Row(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusGlyph(status, size = METER_GLYPH_SIZE)
+        MeterMark(good)
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
     }
+}
+
+/** The neutral meter mark: a check in onSurface when [good], an open ring in onSurfaceVariant when not. */
+@Composable
+private fun MeterMark(good: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val markColor = if (good) colors.onSurface else colors.onSurfaceVariant
+    Canvas(Modifier.size(METER_GLYPH_SIZE)) {
+        val stroke = Stroke(width = METER_MARK_STROKE.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        if (good) {
+            drawPath(meterCheckPath(size), markColor, style = stroke)
+        } else {
+            drawCircle(markColor, radius = size.minDimension / 2f - stroke.width / 2f, style = stroke)
+        }
+    }
+}
+
+/** A check mark with a short left stroke and a long right stroke, drawn inside [box]. */
+private fun meterCheckPath(box: Size): Path = Path().apply {
+    moveTo(box.width * METER_CHECK_START_X, box.height * METER_CHECK_START_Y)
+    lineTo(box.width * METER_CHECK_BEND_X, box.height * METER_CHECK_BEND_Y)
+    lineTo(box.width * METER_CHECK_END_X, box.height * METER_CHECK_END_Y)
 }

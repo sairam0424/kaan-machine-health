@@ -115,6 +115,7 @@ private fun GetReady(phase: CheckPhase.GetReady, lang: Language) {
     PlacementIllustration(
         description = Ui.t(lang, "A phone lying flat on the body of a machine.", "मशीन की बॉडी पर सपाट रखा हुआ फ़ोन।"),
     )
+    SafetyCaution(lang)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         val total = phase.totalSeconds.coerceAtLeast(1)
         ProgressRing(
@@ -130,6 +131,19 @@ private fun GetReady(phase: CheckPhase.GetReady, lang: Language) {
             "फ़ोन को मशीन की बॉडी पर अपनी चिह्नित जगह पर सपाट दबाएँ। रिकॉर्डिंग शुरू होने पर यह कंपन करेगा।"),
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** One short safety line, shown before the phone is pressed on a running machine. */
+@Composable
+private fun SafetyCaution(lang: Language) {
+    Text(
+        Ui.t(lang, "Press the phone only on a part that is still and cool. Stay clear of moving parts.",
+            "फ़ोन को ऐसी जगह दबाएँ जो स्थिर और ठंडी हो। घूमते हुए हिस्सों से दूर रहें।"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -219,18 +233,19 @@ private fun LiveMeters(phase: CheckPhase.Recording, lang: Language) {
 
 /**
  * One meter read as one item: its label, its level and, when [enoughFrom] is given, a tick, a caption and a word
- * ("Too quiet" or "Good") with a shape. The word is spoken through the state description, so its own text is hidden.
+ * ("Too quiet" or "Enough") with a shape. The word says only whether the signal is strong enough to measure,
+ * never how the machine is. It is spoken through the state description ("62 percent, Enough"), so its own text is hidden.
  */
 @Composable
 private fun MeterRow(label: String, level: Float, lang: Language, enoughFrom: Float? = null) {
     val percent = (level.coerceIn(0f, 1f) * PERCENT_SCALE).roundToInt()
     val percentText = Ui.t(lang, "$percent percent", "$percent प्रतिशत")
-    val isGood = enoughFrom != null && level >= enoughFrom
-    val word = if (enoughFrom == null) null else if (isGood) Ui.t(lang, "Good", "अच्छा") else Ui.t(lang, "Too quiet", "बहुत धीमा")
+    val isEnough = enoughFrom != null && level >= enoughFrom
+    val word = if (enoughFrom == null) null else if (isEnough) Ui.t(lang, "Enough", "काफ़ी") else Ui.t(lang, "Too quiet", "बहुत धीमा")
     Column(Modifier.mergedRow(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-            if (word != null) MeterWord(isGood, word, Modifier.clearAndSetSemantics {})
+            if (word != null) MeterWord(isEnough, word, Modifier.clearAndSetSemantics {})
         }
         LevelMeter(level, markAt = enoughFrom, stateDescription = word?.let { "$percentText, $it" })
         if (enoughFrom != null) EnoughCaption(enoughFrom, lang)
@@ -403,7 +418,11 @@ private fun BaselineSaved(result: ResultUi.BaselineSaved, lang: Language) {
         StepDots(
             done = result.have,
             total = result.need,
-            description = Ui.t(lang, "Check ${result.have} of ${result.need}", "जाँच ${result.have} / ${result.need}"),
+            description = Ui.t(
+                lang,
+                "${result.have} of ${result.need} normal checks done",
+                "${result.need} में से ${result.have} सामान्य जाँचें हो चुकीं",
+            ),
         )
     }
     Text(
@@ -569,6 +588,29 @@ private fun firstSentence(text: String): String {
 
 private fun wordCount(text: String): Int = text.split(' ').count { it.isNotBlank() }
 
+/** An English and a Hindi sentence for one known failure, so the card follows the language chosen now, not at failure time. */
+private data class FailureText(val en: String, val hi: String)
+
+/**
+ * The two sentences AppController puts into [ResultUi.Failed]. A message that matches neither (for example if the
+ * controller wording changes) is shown as it arrived, so nothing is lost.
+ */
+private val KNOWN_FAILURES = listOf(
+    FailureText(
+        "Something went wrong while checking. Nothing was saved. Please try again.",
+        "जाँच के दौरान कुछ गड़बड़ हो गई। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें।",
+    ),
+    FailureText(
+        "Could not save the result. The phone storage may be full. Please try again.",
+        "नतीजा सहेजा नहीं जा सका। हो सकता है फ़ोन की जगह भर गई हो। फिर से कोशिश करें।",
+    ),
+)
+
+private fun failureMessage(message: String, lang: Language): String {
+    val known = KNOWN_FAILURES.firstOrNull { it.en == message || it.hi == message } ?: return message
+    return Ui.t(lang, known.en, known.hi)
+}
+
 @Composable
 private fun Failed(result: ResultUi.Failed, lang: Language) {
     KCard(modifier = Modifier.mergedRow().asAnnouncedHeading(), container = MaterialTheme.colorScheme.errorContainer) {
@@ -577,6 +619,10 @@ private fun Failed(result: ResultUi.Failed, lang: Language) {
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onErrorContainer,
         )
-        Text(result.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+        Text(
+            failureMessage(result.message, lang),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+        )
     }
 }

@@ -28,17 +28,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -53,6 +56,12 @@ import app.kaan.ui.theme.Dimens
 
 /** Above this text scale the language switch moves to its own row so the title gets the full width. */
 private const val LARGE_TEXT_SCALE = 1.3f
+
+/** Screens narrower than this (dp) also get the language switch on its own row: a 360 dp phone cannot fit both. */
+private const val NARROW_SCREEN_WIDTH_DP = 400
+
+/** With large text the pinned bottom bar takes at most this share of the screen height before it scrolls. */
+private const val BOTTOM_BAR_MAX_HEIGHT_FRACTION = 0.45f
 private const val TITLE_MAX_LINES = 2
 private const val TITLE_MAX_LINES_LARGE_TEXT = 3
 private val TOP_BAR_MIN_HEIGHT = 72.dp
@@ -67,6 +76,11 @@ class MenuAction(val label: String, val destructive: Boolean = false, val onClic
  *
  * The title also names the screen for a screen reader (paneTitle) and is its one heading.
  * [backLabel] defaults to a localised "Back" when the caller passes nothing.
+ * [scrollKey]: when it changes (for example the page number of a stepper that reuses one frame) the body
+ * starts again at the top. Callers that pass nothing keep one scroll state for the life of the frame.
+ *
+ * With large text the pinned bottom bar is capped and scrolls on its own, so the first child (the primary
+ * action) stays in view and the answer above it keeps room. At normal text sizes nothing changes.
  */
 @Composable
 fun ScreenFrame(
@@ -78,8 +92,10 @@ fun ScreenFrame(
     backLabel: String? = null,
     menu: List<MenuAction> = emptyList(),
     bottomBar: (@Composable ColumnScope.() -> Unit)? = null,
+    scrollKey: Any? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val bodyScroll = key(scrollKey) { rememberScrollState() }
     Column(
         modifier
             .fillMaxSize()
@@ -98,24 +114,39 @@ fun ScreenFrame(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(bodyScroll)
                 .padding(horizontal = Dimens.screenPadding, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(Dimens.gap),
             content = content,
         )
-        if (bottomBar != null) {
-            Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.screenPadding, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    content = bottomBar,
-                )
-            }
-        }
+        if (bottomBar != null) PinnedBottomBar(bottomBar)
     }
 }
 
-/** Title row, plus the language switch on a row of its own right under it when text is scaled up. */
+/**
+ * The bar pinned under the body. At normal text it is as tall as its children. With large text it is capped
+ * at [BOTTOM_BAR_MAX_HEIGHT_FRACTION] of the screen height and scrolls inside that cap, with the first
+ * child (the primary button) at the top of it, so it never takes the whole screen.
+ */
+@Composable
+private fun PinnedBottomBar(content: @Composable ColumnScope.() -> Unit) {
+    val isLargeText = LocalDensity.current.fontScale > LARGE_TEXT_SCALE
+    val barScroll = rememberScrollState()
+    val maxBarHeight = (LocalConfiguration.current.screenHeightDp * BOTTOM_BAR_MAX_HEIGHT_FRACTION).dp
+    val sizeModifier = if (isLargeText) Modifier.heightIn(max = maxBarHeight).verticalScroll(barScroll) else Modifier
+    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface) {
+        Column(
+            modifier = sizeModifier.fillMaxWidth().padding(horizontal = Dimens.screenPadding, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
+    }
+}
+
+/**
+ * Title row, plus the language switch on a row of its own right under it when text is scaled up or the
+ * screen is narrow (under [NARROW_SCREEN_WIDTH_DP]), so the title keeps the full width.
+ */
 @Composable
 private fun TopBar(
     title: String,
@@ -126,17 +157,19 @@ private fun TopBar(
     menu: List<MenuAction>,
 ) {
     val isLargeText = LocalDensity.current.fontScale > LARGE_TEXT_SCALE
+    val isNarrow = LocalConfiguration.current.screenWidthDp < NARROW_SCREEN_WIDTH_DP
+    val isToggleStacked = isLargeText || isNarrow
     Column(Modifier.fillMaxWidth()) {
         TitleRow(
             title = title,
             lang = lang,
-            inlineToggle = if (isLargeText) null else onToggleLanguage,
+            inlineToggle = if (isToggleStacked) null else onToggleLanguage,
             onBack = onBack,
             backLabel = backLabel,
             menu = menu,
             isLargeText = isLargeText,
         )
-        if (isLargeText && onToggleLanguage != null) {
+        if (isToggleStacked && onToggleLanguage != null) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(end = Dimens.screenPadding, bottom = 8.dp),
                 horizontalArrangement = Arrangement.End,
@@ -236,7 +269,8 @@ private fun LanguageHalf(option: LanguageOption, selected: Boolean, onSelect: ()
         modifier = Modifier
             .heightIn(min = Dimens.touch)
             .widthIn(min = Dimens.touch)
-            .background(if (selected) colors.primary else Color.Transparent, CircleShape)
+            .clip(CircleShape)
+            .background(if (selected) colors.primary else Color.Transparent)
             .selectable(selected = selected, role = Role.RadioButton, onClick = { if (!selected) onSelect() })
             .semantics { contentDescription = option.spokenName }
             .padding(horizontal = 14.dp),

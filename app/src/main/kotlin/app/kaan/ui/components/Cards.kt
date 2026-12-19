@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.kaan.domain.CheckStatus
 import app.kaan.domain.Explainer
@@ -46,6 +47,11 @@ private const val PLAIN_CARD_BORDER_ALPHA = 0.8f
 private val HERO_GLYPH_SIZE = 88.dp
 private val HERO_BORDER_WIDTH = 3.dp
 private val HERO_GAP = 16.dp
+
+/** Above this text scale the hero stacks the glyph over the word, with a smaller glyph. */
+private const val HERO_STACK_FONT_SCALE = 1.3f
+private val HERO_GLYPH_SIZE_STACKED = 64.dp
+private val HERO_GAP_STACKED = 8.dp
 
 private val EXAMPLE_CHIP_BORDER_WIDTH = 2.dp
 
@@ -129,26 +135,40 @@ fun StatusPill(status: CheckStatus, lang: Language, modifier: Modifier = Modifie
 @Composable
 fun StatusHero(status: CheckStatus, lang: Language, headline: String, detail: String?, modifier: Modifier = Modifier) {
     val p = statusPalette(status)
+    val isStacked = LocalDensity.current.fontScale > HERO_STACK_FONT_SCALE
     KCard(
         modifier = modifier.mergedRow().asAnnouncedHeading(),
         container = p.container,
         border = BorderStroke(HERO_BORDER_WIDTH, p.content),
     ) {
+        HeroWord(status, lang, p.onContainer, isStacked)
+        Text(headline, style = MaterialTheme.typography.bodyLarge, color = p.onContainer)
+        if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = p.onContainer)
+    }
+}
+
+/**
+ * The glyph and the status word. Beside each other at normal text size; with large text the glyph sits
+ * above the word so the word gets the full card width and is never broken mid-word.
+ */
+@Composable
+private fun HeroWord(status: CheckStatus, lang: Language, textColor: Color, isStacked: Boolean) {
+    val word = Explainer.shortStatusLabel(status, lang)
+    val style = MaterialTheme.typography.headlineLarge
+    if (isStacked) {
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(HERO_GAP_STACKED)) {
+            StatusGlyph(status, size = HERO_GLYPH_SIZE_STACKED)
+            Text(word, style = style, color = textColor)
+        }
+    } else {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(HERO_GAP),
         ) {
             StatusGlyph(status, size = HERO_GLYPH_SIZE)
-            Text(
-                Explainer.shortStatusLabel(status, lang),
-                style = MaterialTheme.typography.headlineLarge,
-                color = p.onContainer,
-                modifier = Modifier.weight(1f),
-            )
+            Text(word, style = style, color = textColor, modifier = Modifier.weight(1f))
         }
-        Text(headline, style = MaterialTheme.typography.bodyLarge, color = p.onContainer)
-        if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = p.onContainer)
     }
 }
 
