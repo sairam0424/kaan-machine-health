@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -71,7 +72,10 @@ import app.kaan.ui.theme.StatusGlyph
 private val SUMMARY_GLYPH_SIZE = 24.dp
 private val CARD_GLYPH_SIZE = 44.dp
 private val SAMPLE_BORDER_WIDTH = 2.dp
-private val CHOICE_TICK_SIZE = 18.dp
+private val CHOICE_TICK_SIZE = 16.dp
+private val CHOICE_TICK_INSET = 4.dp
+private val CHOICE_LABEL_PADDING = 8.dp
+private val STEP_CIRCLE_MIN_SIZE = 40.dp
 
 /** Home order, most in need first. The example machine is always last. */
 private const val RANK_CHANGED = 0
@@ -85,6 +89,9 @@ private const val ARC_START_DEGREES = -90f
 private const val FULL_TURN_DEGREES = 360f
 private const val LEARNING_GAP_DEGREES = 30f
 private const val LEARNING_STROKE_FRACTION = 0.14f
+
+/** A still-to-come learning arc is this share as thick as a recorded one, so the two differ in shape too. */
+private const val LEARNING_OPEN_STROKE_SHARE = 0.4f
 
 /** The tick's three corners as fractions of its square, and how thick its line is. */
 private val TICK_POINTS = listOf(0.14f to 0.54f, 0.40f to 0.80f, 0.86f to 0.22f)
@@ -180,21 +187,35 @@ private fun needsLook(machine: Machine): Boolean {
     return status != CheckStatus.NORMAL
 }
 
+/** A machine has a scored check once its normal is learned and at least one check was taken after that. */
+private fun hasScoredCheck(machine: Machine): Boolean = machine.baselineComplete && machine.checks.isNotEmpty()
+
 /** How many machines, and how many need a look: the first thing the owner of several machines wants. */
 @Composable
 private fun Summary(machines: List<Machine>, lang: Language) {
     val real = machines.filterNot { it.isSample }
     val needLook = real.count { needsLook(it) }
+    val checked = real.count { hasScoredCheck(it) }
     Row(Modifier.mergedRow(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (needLook > 0) StatusGlyph(CheckStatus.WATCH, size = SUMMARY_GLYPH_SIZE)
-        Text(summaryText(real.size, needLook, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(summaryText(real.size, needLook, checked, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
-private fun summaryText(total: Int, needLook: Int, lang: Language): String = when {
+/**
+ * The first line of Home. It must never read as an all-clear: with no scored check yet it says "not checked
+ * yet", and "none flagged" is tied to the last check, not to how the machines are now. [checked] is how many
+ * real machines have a scored (non-baseline) check. Pure, so it can be tested without a screen.
+ */
+internal fun summaryText(total: Int, needLook: Int, checked: Int, lang: Language): String = when {
     total == 0 -> Ui.t(lang, "Example machine", "उदाहरण मशीन")
-    needLook == 0 -> Ui.t(lang, "$total ${machineWord(total)}, nothing flagged", "$total मशीन, किसी को देखने की ज़रूरत नहीं")
-    else -> Ui.t(lang, "$total ${machineWord(total)}, $needLook to look at", "$total मशीन, $needLook को देखना है")
+    needLook > 0 -> Ui.t(lang, "$total ${machineWord(total)}, $needLook to look at", "$total मशीन, $needLook को देखना है")
+    checked == 0 -> Ui.t(lang, "$total ${machineWord(total)}, not checked yet", "$total मशीन, अभी जाँच नहीं हुई")
+    else -> Ui.t(
+        lang,
+        "$total ${machineWord(total)}, none flagged in the last check",
+        "$total मशीन, पिछली जाँच में किसी को देखने की ज़रूरत नहीं",
+    )
 }
 
 private fun machineWord(count: Int): String = if (count == 1) "machine" else "machines"
@@ -243,7 +264,9 @@ private fun EmptyHome(c: AppController, lang: Language) {
 private fun Step(number: Int, title: String, detail: String) {
     Row(Modifier.mergedRow(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+            // A minimum, not a fixed size: at large text the circle grows into a pill instead of clipping the digit.
+            Modifier.defaultMinSize(STEP_CIRCLE_MIN_SIZE, STEP_CIRCLE_MIN_SIZE).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
             Text("$number", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -341,9 +364,11 @@ private fun SampleMachineCard(machine: Machine, lang: Language, onClick: () -> U
 }
 
 /**
- * Where a machine is in learning its normal: one arc per check, filled for each check recorded and
- * outlined for each still to come. It replaces the app logo, which read as an audio icon. Decorative:
- * the card's own text says "n of 3 checks".
+ * Where a machine is in learning its normal: one arc per check. A recorded check is a thick arc in the
+ * brand colour; a check still to come is a thin arc in the outline colour. So done and still-to-come
+ * differ in thickness (shape) as well as colour, and stay readable for a colour-blind owner. All arcs sit
+ * on the same ring. It replaces the app logo, which read as an audio icon. Decorative: the card's own text
+ * says "n of 3 checks".
  */
 @Composable
 private fun LearningGlyph(done: Int, total: Int) {
@@ -356,14 +381,15 @@ private fun LearningGlyph(done: Int, total: Int) {
         val arcSize = Size(size.width - stroke, size.height - stroke)
         val segment = FULL_TURN_DEGREES / count
         for (i in 0 until count) {
+            val isRecorded = i < done
             drawArc(
-                color = if (i < done) filled else open,
+                color = if (isRecorded) filled else open,
                 startAngle = ARC_START_DEGREES + i * segment + LEARNING_GAP_DEGREES / 2f,
                 sweepAngle = segment - LEARNING_GAP_DEGREES,
                 useCenter = false,
                 topLeft = Offset(inset, inset),
                 size = arcSize,
-                style = Stroke(width = stroke),
+                style = Stroke(width = if (isRecorded) stroke else stroke * LEARNING_OPEN_STROKE_SHARE),
             )
         }
     }
@@ -431,8 +457,10 @@ private fun KindPicker(lang: Language, kind: MachineKind, onPick: (MachineKind) 
 /**
  * A big, single-choice tile: the selected one is filled, has a heavier edge and a drawn tick, so it is
  * not only a different colour. The label is the only text (the tick is a drawing), so a screen reader says
- * "Pump, radio button, selected". Put tiles inside a Modifier.selectableGroup(). [spokenName], when given,
- * is what a screen reader says instead of the label and must start with it.
+ * "Pump, radio button, selected". The tick floats in the top-end corner and takes no room from the label,
+ * so the label has the same width whether the tile is selected or not. Put tiles inside a
+ * Modifier.selectableGroup(). [spokenName], when given, is what a screen reader says instead of the label
+ * and must start with it.
  */
 @Composable
 internal fun ChoiceTile(
@@ -454,21 +482,26 @@ internal fun ChoiceTile(
             .background(if (selected) colors.primaryContainer else colors.surface)
             .border(if (selected) 2.dp else 1.dp, if (selected) colors.primary else colors.outline, shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .then(described)
-            .padding(horizontal = 8.dp),
+            .then(described),
         contentAlignment = Alignment.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (selected) SelectedTick(contentColor)
-            Text(text, style = textStyle, color = contentColor, textAlign = TextAlign.Center)
+        Text(
+            text,
+            style = textStyle,
+            color = contentColor,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = CHOICE_LABEL_PADDING),
+        )
+        if (selected) {
+            SelectedTick(contentColor, Modifier.align(Alignment.TopEnd).padding(CHOICE_TICK_INSET))
         }
     }
 }
 
 /** A small drawn tick. Decorative: it carries no semantics, the tile's own state says "selected". */
 @Composable
-private fun SelectedTick(color: Color) {
-    Canvas(Modifier.size(CHOICE_TICK_SIZE)) {
+private fun SelectedTick(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(CHOICE_TICK_SIZE)) {
         val path = Path()
         TICK_POINTS.forEachIndexed { index, (fx, fy) ->
             val x = size.width * fx

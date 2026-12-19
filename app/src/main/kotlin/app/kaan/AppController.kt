@@ -109,6 +109,9 @@ class AppController(private val context: Context) {
     var screen by mutableStateOf<Screen>(Screen.MachineList); private set
     var lab by mutableStateOf<LabUi>(LabUi.Idle); private set
 
+    /** The screen About was opened from; read through [aboutReturnTarget]. */
+    private var aboutOpenedFrom by mutableStateOf<Screen>(Screen.MachineList)
+
     /** Raw recordings saved by the Lab screen and still on the phone. */
     var recordingCount by mutableStateOf(0); private set
 
@@ -134,7 +137,23 @@ class AppController(private val context: Context) {
 
     fun open(target: Screen) {
         if (target == Screen.Lab) recordingCount = CaptureExporter.count(context)
+        // Remember where About was opened from, so Back returns there and not always to the list.
+        if (target == Screen.About) aboutOpenedFrom = screen
         screen = target
+    }
+
+    /**
+     * Where Back from About goes: the machine screen About was opened from, or the machine list. Falls back
+     * to the list when About was opened from anywhere else, or when that machine no longer exists.
+     */
+    fun aboutReturnTarget(): Screen {
+        val from = aboutOpenedFrom
+        return if (from is Screen.MachineDetail && machine(from.id) != null) from else Screen.MachineList
+    }
+
+    /** Leaves About for the screen it was opened from (see [aboutReturnTarget]). */
+    fun closeAbout() {
+        screen = aboutReturnTarget()
     }
 
     /** Shows [message] until the user dismisses it. */
@@ -151,10 +170,10 @@ class AppController(private val context: Context) {
         prefs.edit().putBoolean(KEY_ONBOARDED, true).apply()
     }
 
+    /** Always saves the choice, even when it matches the phone's default: tapping the shown language confirms it. */
     fun chooseLanguage(target: Language) {
-        if (language == target) return
-        language = target
-        prefs.edit().putString(KEY_LANGUAGE, language.name).apply()
+        if (language != target) language = target
+        prefs.edit().putString(KEY_LANGUAGE, target.name).apply()
     }
 
     /** Opens the built-in example machine (creating it the first time), for people with no machine at hand. */
@@ -284,7 +303,7 @@ class AppController(private val context: Context) {
                 post { screen = Screen.MachineDetail(machineId) }
             } catch (e: Exception) {
                 Log.w(TAG, "check failed", e)
-                post { screen = Screen.Result(machineId, ResultUi.Failed(checkFailedMessage())) }
+                post { screen = Screen.Result(machineId, ResultUi.Failed(checkFailedMessage(e))) }
             } finally {
                 scan.finish()
                 post { cancelPrompt = false }
@@ -397,12 +416,37 @@ class AppController(private val context: Context) {
         }
     }
 
-    /** Plain sentences for a failure: the technical reason is logged, never shown to the user. */
-    private fun checkFailedMessage(): String = Ui.t(
-        language,
-        "Something went wrong while checking. Nothing was saved. Please try again.",
-        "जाँच के दौरान कुछ गड़बड़ हो गई। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें।",
-    )
+    /**
+     * Plain sentences for a failure: the technical reason is logged, never shown to the user. The setup
+     * failures [ScanSession] reports (no motion sensor, sensor or microphone would not start) get their own
+     * sentence; anything else gets the generic one. They are told apart by their message, so a reworded
+     * message only falls back to the generic sentence.
+     */
+    private fun checkFailedMessage(error: Exception): String {
+        val reason = if (error is IllegalStateException) error.message.orEmpty() else ""
+        return when {
+            reason.contains(NO_MOTION_SENSOR_MARK) -> Ui.t(
+                language,
+                "This phone has no vibration sensor, so Kaan cannot check machines on it. Trying again will not help.",
+                "इस फ़ोन में कंपन सेंसर नहीं है, इसलिए Kaan इस पर मशीनें नहीं जाँच सकता। दोबारा कोशिश से कुछ नहीं बदलेगा।",
+            )
+            reason.contains(MOTION_SENSOR_START_MARK) -> Ui.t(
+                language,
+                "The phone's vibration sensor did not start. If sensors are switched off in the phone's settings, switch them on, then try again.",
+                "फ़ोन का कंपन सेंसर चालू नहीं हो सका। अगर फ़ोन की सेटिंग में सेंसर बंद हैं तो उन्हें चालू करें, फिर कोशिश करें।",
+            )
+            reason.contains(MICROPHONE_MARK) -> Ui.t(
+                language,
+                "The microphone did not start. Close any call or other app that is using it, then try again.",
+                "माइक्रोफ़ोन चालू नहीं हो सका। कोई कॉल या दूसरा ऐप उसे इस्तेमाल कर रहा हो तो उसे बंद करें, फिर कोशिश करें।",
+            )
+            else -> Ui.t(
+                language,
+                "Something went wrong while checking. Nothing was saved. Please try again.",
+                "जाँच के दौरान कुछ गड़बड़ हो गई। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें।",
+            )
+        }
+    }
 
     private fun labFailedMessage(): String = Ui.t(
         language,
@@ -415,11 +459,17 @@ class AppController(private val context: Context) {
         else -> Ui.t(language, "Deleted $count recordings from this phone.", "इस फ़ोन से $count रिकॉर्डिंग हटाई गईं।")
     }
 
-    /** The name for a machine added without one: "Pump", then "Pump 2", "Pump 3" for more of the same kind. */
+    /**
+     * The name for a machine added without one: "Pump", then "Pump 2", "Pump 3" for more of the same kind.
+     * It is the first of those not already used as a machine name, so a deleted or renamed machine never
+     * leaves a duplicate or a gap that matters.
+     */
     private fun defaultMachineName(kind: MachineKind): String {
-        val sameKind = machines.count { it.kind == kind && !it.isSample }
         val base = Ui.kindName(kind, language)
-        return if (sameKind == 0) base else "$base ${sameKind + 1}"
+        val taken = machines.map { it.name.trim().lowercase() }.toSet()
+        if (base.lowercase() !in taken) return base
+        val number = generateSequence(2) { it + 1 }.first { "$base $it".lowercase() !in taken }
+        return "$base $number"
     }
 
     /** Puts [machine] into the list (new or updated) without re-reading every file. */
@@ -474,5 +524,10 @@ class AppController(private val context: Context) {
         private const val KEY_LANGUAGE = "language"
         private const val KEY_ONBOARDED = "onboarded"
         private const val HINDI_CODE = "hi"
+
+        // Fragments of the messages ScanSession throws when a scan cannot even start.
+        private const val NO_MOTION_SENSOR_MARK = "no accelerometer"
+        private const val MOTION_SENSOR_START_MARK = "start the accelerometer"
+        private const val MICROPHONE_MARK = "microphone"
     }
 }

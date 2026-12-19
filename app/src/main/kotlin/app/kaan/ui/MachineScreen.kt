@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.kaan.AppController
@@ -70,7 +71,7 @@ fun MachineScreen(c: AppController, machineId: String) {
         permissionDenied = !granted
         // The user is still holding the phone to tap Allow, so a countdown must not start by itself:
         // say what to do next and wait for the next tap.
-        if (granted) c.tell(micOnMessage(machine, c.language))
+        if (granted) c.tell(micAllowedMessage(machine, c.language))
     }
 
     // The microphone is asked for here, at the moment it is needed, not when the app opens.
@@ -180,13 +181,16 @@ private fun recordNormalLabel(machine: Machine, lang: Language): String {
     )
 }
 
-/** Shown after the microphone is allowed for the first time: names the button to tap once the phone is in place. */
-private fun micOnMessage(machine: Machine, lang: Language): String {
+/**
+ * Shown after the microphone is allowed for the first time: names the button to tap once the phone is in
+ * place. It says "allowed", not "on", because nothing is recording until that button is tapped.
+ */
+private fun micAllowedMessage(machine: Machine, lang: Language): String {
     val button = if (machine.baselineComplete) Ui.t(lang, "Check now", "अभी जाँचें") else recordNormalLabel(machine, lang)
     return Ui.t(
         lang,
-        "Microphone is on. Place the phone on the machine, then tap $button.",
-        "माइक्रोफ़ोन चालू है। फ़ोन को मशीन पर रखें, फिर $button दबाएँ।",
+        "Microphone allowed. Place the phone on the machine, then tap $button.",
+        "माइक्रोफ़ोन की अनुमति मिल गई। फ़ोन को मशीन पर रखें, फिर $button दबाएँ।",
     )
 }
 
@@ -217,7 +221,8 @@ private fun DeleteDialog(machine: Machine, lang: Language, onConfirm: () -> Unit
 /**
  * Says, on the screen itself, that this machine is made-up data, in one line: an outlined EXAMPLE chip
  * and a short sentence. It is neutral on purpose, with no status shape or status colour, so nobody
- * mistakes it for a recording. A screen reader says the whole line as one item.
+ * mistakes it for a recording. A screen reader says the whole line as one item; the chip's own word is
+ * left out of speech because the sentence already starts with "Example data".
  */
 @Composable
 private fun SampleBanner(lang: Language) {
@@ -227,7 +232,7 @@ private fun SampleBanner(lang: Language) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ExampleChip(lang)
+            ExampleChip(lang, Modifier.clearAndSetSemantics {})
             Text(
                 Ui.t(lang, "Example data. It cannot be checked.", "उदाहरण का डेटा। इसकी जाँच नहीं हो सकती।"),
                 style = MaterialTheme.typography.bodyLarge,
@@ -251,7 +256,11 @@ private fun LearningCard(machine: Machine, lang: Language) {
         StepDots(
             done = machine.baselineChecks,
             total = total,
-            description = Ui.t(lang, "Check ${machine.baselineChecks + 1} of $total", "जाँच ${machine.baselineChecks + 1} / $total"),
+            description = Ui.t(
+                lang,
+                "${machine.baselineChecks} of $total normal checks done",
+                "$total में से ${machine.baselineChecks} सामान्य जाँचें हो चुकीं",
+            ),
         )
         Text(
             Ui.t(lang, "${machine.baselineChecks} of $total normal checks done.",
@@ -276,8 +285,8 @@ private fun LearningCard(machine: Machine, lang: Language) {
         Tip(Ui.t(lang, "Hold it steady for 30 seconds. The phone buzzes when recording starts and ends.",
             "30 सेकंड स्थिर रखें। रिकॉर्डिंग शुरू और ख़त्म होने पर फ़ोन कंपन करता है।"))
         Text(
-            Ui.t(lang, "Kaan listens with the microphone and feels with the motion sensor. Everything is analysed on this phone. The app has no internet access, and ordinary checks keep no sound recording.",
-                "Kaan माइक्रोफ़ोन से सुनता और मोशन सेंसर से महसूस करता है। सब कुछ इसी फ़ोन पर जाँचा जाता है। ऐप में इंटरनेट नहीं है, और आम जाँचों में आवाज़ की रिकॉर्डिंग नहीं रखी जाती।"),
+            Ui.t(lang, "Kaan listens with the microphone and feels with the vibration sensor. Everything is analysed on this phone. The app has no internet access, and ordinary checks keep no sound recording.",
+                "Kaan माइक्रोफ़ोन से सुनता और कंपन सेंसर से महसूस करता है। सब कुछ इसी फ़ोन पर जाँचा जाता है। ऐप में इंटरनेट नहीं है, और आम जाँचों में आवाज़ की रिकॉर्डिंग नहीं रखी जाती।"),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

@@ -47,6 +47,8 @@ fun OnboardingScreen(c: AppController) {
         title = "Kaan",
         lang = lang,
         onToggleLanguage = c::toggleLanguage,
+        // One scroll state per page, so each page opens at its top (a page never inherits the last one's offset).
+        scrollKey = page,
         bottomBar = {
             val last = page == PAGES - 1
             PrimaryButton(

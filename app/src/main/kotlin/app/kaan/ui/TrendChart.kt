@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,8 +43,11 @@ import app.kaan.ui.theme.statusPalette
 import kotlin.math.max
 import kotlin.math.min
 
-/** The newest checks drawn; older ones are in the history list. */
-private const val MAX_POINTS = 30
+/**
+ * The newest checks drawn; older ones are in the history list. Few enough that every status shape is
+ * at least about 16 dp wide on a 360 dp phone, so no check is ever drawn as a colour-only dot.
+ */
+private const val CHART_MAX_POINTS = 15
 
 /** Where the scoring puts the WATCH and CHANGED lines (see DriftResult.score: 1.0 is the CHANGED line). */
 private const val WATCH_LINE = 0.65
@@ -63,10 +65,9 @@ private const val RING_SHARE = 0.85f
 private val CHART_HEIGHT = 168.dp
 private val MAX_GLYPH_SIDE = 22.dp
 
-/** Below this side a shape is a smudge, so the chart draws a plain dot instead. */
-private val MIN_GLYPH_SIDE = 12.dp
-private val DOT_RADIUS = 3.dp
-private val DOT_RING_RADIUS = 8.dp
+/** Space kept free inside the canvas around the plot, so the end points' shapes are drawn and tapped in full. */
+private val PLOT_INSET_X = 14.dp
+private val PLOT_INSET_Y = 12.dp
 private val WATCH_STROKE = 2.dp
 private val CHANGED_STROKE = 3.dp
 private val TREND_STROKE = 3.dp
@@ -79,25 +80,40 @@ private enum class Trend { FURTHER, CLOSER, BACK_NEAR_NORMAL, STEADY }
 /** The colours the chart draws with, read once from the theme. */
 private class ChartColors(val line: Color, val ring: Color, val watch: Color, val changed: Color, val band: Color)
 
-/** Maps check numbers and scores to canvas positions. Pure arithmetic, so the tap handler and the drawing agree. */
-private class ChartScale(private val width: Float, private val height: Float, private val count: Int, private val yMax: Double) {
-    val step: Float get() = width / (count - 1)
-    fun x(i: Int): Float = i * step
-    fun y(score: Double): Float = height - (score.coerceIn(0.0, yMax) / yMax * height).toFloat()
+/**
+ * Maps check numbers and scores to canvas positions inside an [inset] margin. Pure arithmetic, so the
+ * tap handler and the drawing agree: both use the full canvas width and the same margin.
+ */
+private class ChartScale(
+    private val width: Float,
+    private val height: Float,
+    private val inset: Offset,
+    private val count: Int,
+    private val yMax: Double,
+) {
+    private val plotHeight: Float get() = height - 2f * inset.y
+    val left: Float get() = inset.x
+    val right: Float get() = width - inset.x
+    val step: Float get() = (width - 2f * inset.x) / (count - 1)
+    fun x(i: Int): Float = inset.x + i * step
+    fun y(score: Double): Float = inset.y + plotHeight - (score.coerceIn(0.0, yMax) / yMax * plotHeight).toFloat()
+
+    /** The check nearest to a tap at [tapX], measured on the full canvas, so the end points are fully tappable. */
+    fun indexAt(tapX: Float, last: Int): Int = (((tapX - inset.x) / step) + 0.5f).toInt().coerceIn(0, last)
 }
 
 /**
  * How far each check was from this machine's own normal, over time. It is a distance from the
- * machine's normal, not a health or severity gauge, and the caption says so. Each point is its
- * status shape where there is room for one (not only a colour), the two dashed and solid lines are
- * the "a little different" and "clearly different" levels, and tapping a point reads out that check
- * in words. For a screen reader the chart is one item that says which way the checks are moving and
- * offers Previous check and Next check actions, so no touch gesture is needed. The selected reading
- * under the chart is announced when it changes.
+ * machine's normal, not a health or severity gauge, and the caption says so. Only the newest
+ * [CHART_MAX_POINTS] checks are drawn, so every point can be its status shape (never only a colour);
+ * the two dashed and solid lines are the "a little different" and "clearly different" levels, and
+ * tapping a point reads out that check in words. For a screen reader the chart is one item that says
+ * which way the checks are moving and offers Previous check and Next check actions, so no touch
+ * gesture is needed. The selected reading under the chart is announced when it changes.
  */
 @Composable
 fun TrendChart(records: List<CheckRecord>, lang: Language, modifier: Modifier = Modifier) {
-    val shown = records.takeLast(MAX_POINTS)
+    val shown = records.takeLast(CHART_MAX_POINTS)
     if (shown.size < 2) return
 
     var selected by remember(shown.size) { mutableIntStateOf(shown.lastIndex) }
@@ -105,29 +121,50 @@ fun TrendChart(records: List<CheckRecord>, lang: Language, modifier: Modifier = 
     val chosen = shown[pick]
     val statusWord = Explainer.shortStatusLabel(chosen.status, lang)
     val ago = Ui.ago(chosen.atEpochMs, lang)
+    // The number is the check's place among all checks, not among the drawn ones.
+    val checkNumber = records.size - shown.size + pick + 1
     val spokenReading = Ui.t(
         lang,
-        "Check ${pick + 1} of ${shown.size}: $statusWord, $ago",
-        "जाँच ${pick + 1} / ${shown.size}: $statusWord, $ago",
+        "Check $checkNumber of ${records.size}: $statusWord, $ago",
+        "जाँच $checkNumber / ${records.size}: $statusWord, $ago",
     )
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TrendCanvas(shown = shown, pick = pick, lang = lang, spokenReading = spokenReading, onPick = { selected = it })
+        TrendCanvas(
+            shown = shown,
+            total = records.size,
+            pick = pick,
+            lang = lang,
+            spokenReading = spokenReading,
+            onPick = { selected = it },
+        )
         SelectedReading(chosen.status, "$statusWord · $ago")
         Text(
-            Ui.t(
-                lang,
-                "How far each check was from normal, oldest to newest. Tap a point to read it. Shaded zone: normal. Dashed line: a little different. Solid line: clearly different.",
-                "हर जाँच सामान्य स्थिति से कितनी दूर थी, पुरानी से नई। किसी बिंदु को छूकर पढ़ें। भरी हुई पट्टी: सामान्य। धारीदार रेखा: थोड़ा अलग। ठोस रेखा: काफ़ी अलग।",
-            ),
+            captionText(lang, hasOlder = records.size > shown.size),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
+/** The caption under the chart. When older checks are not drawn it says so and points to History. */
+private fun captionText(lang: Language, hasOlder: Boolean): String {
+    val base = Ui.t(
+        lang,
+        "How far each check was from this machine's own normal, oldest to newest. Tap a point to read it. Shaded zone: this machine's normal. Dashed line: a little different. Solid line: clearly different.",
+        "हर जाँच इस मशीन की अपनी सामान्य स्थिति से कितनी दूर थी, पुरानी से नई। किसी बिंदु को छूकर पढ़ें। भरी हुई पट्टी: इस मशीन की सामान्य स्थिति। धारीदार रेखा: थोड़ा अलग। ठोस रेखा: काफ़ी अलग।",
+    )
+    if (!hasOlder) return base
+    val older = Ui.t(
+        lang,
+        "Showing the last $CHART_MAX_POINTS checks. See History below.",
+        "सबसे नई $CHART_MAX_POINTS जाँचें दिख रही हैं। नीचे इतिहास भी देखें।",
+    )
+    return "$base $older"
+}
+
 @Composable
-private fun TrendCanvas(shown: List<CheckRecord>, pick: Int, lang: Language, spokenReading: String, onPick: (Int) -> Unit) {
+private fun TrendCanvas(shown: List<CheckRecord>, total: Int, pick: Int, lang: Language, spokenReading: String, onPick: (Int) -> Unit) {
     val palettes = CheckStatus.entries.associateWith { statusPalette(it) }
     val fills = palettes.mapValues { it.value.content }
     val marks = palettes.mapValues { it.value.mark }
@@ -139,16 +176,17 @@ private fun TrendCanvas(shown: List<CheckRecord>, pick: Int, lang: Language, spo
         band = palettes.getValue(CheckStatus.NORMAL).container.copy(alpha = 0.6f),
     )
     val yMax = max(MIN_Y_MAX, shown.maxOf { it.score }.coerceAtMost(CLIP_SCORE) * 1.1)
-    val description = chartDescription(shown, lang)
+    val description = chartDescription(shown, total, lang)
     val previousLabel = Ui.t(lang, "Previous check", "पिछली जाँच")
     val nextLabel = Ui.t(lang, "Next check", "अगली जाँच")
     val last = shown.lastIndex
 
+    // No padding modifier: the margin lives inside the drawing (see ChartScale), so the semantics and the
+    // tap area cover the whole canvas and the first and last points can be tapped on their outer half too.
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(CHART_HEIGHT)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
             .semantics {
                 contentDescription = description
                 stateDescription = spokenReading
@@ -157,14 +195,16 @@ private fun TrendCanvas(shown: List<CheckRecord>, pick: Int, lang: Language, spo
                     CustomAccessibilityAction(nextLabel) { moveSelection(pick, 1, last, onPick) },
                 )
             }
-            .pointerInput(shown.size) {
+            .pointerInput(shown.size, yMax) {
                 detectTapGestures { tap ->
-                    val step = size.width / (shown.size - 1)
-                    onPick(((tap.x / step) + 0.5f).toInt().coerceIn(0, last))
+                    val margin = Offset(PLOT_INSET_X.toPx(), PLOT_INSET_Y.toPx())
+                    val scale = ChartScale(size.width.toFloat(), size.height.toFloat(), margin, shown.size, yMax)
+                    onPick(scale.indexAt(tap.x, last))
                 }
             },
     ) {
-        val scale = ChartScale(size.width, size.height, shown.size, yMax)
+        val margin = Offset(PLOT_INSET_X.toPx(), PLOT_INSET_Y.toPx())
+        val scale = ChartScale(size.width, size.height, margin, shown.size, yMax)
         drawGuides(scale, colors)
         drawTrendLine(shown, scale, colors.line)
         drawPoints(shown, pick, scale, fills, marks, colors.ring)
@@ -182,11 +222,12 @@ private fun moveSelection(current: Int, delta: Int, last: Int, onPick: (Int) -> 
 /** The normal zone behind the data, and the two levels drawn as lines that differ by pattern as well as by colour. */
 private fun DrawScope.drawGuides(scale: ChartScale, colors: ChartColors) {
     val watchY = scale.y(WATCH_LINE)
-    drawRect(colors.band, topLeft = Offset(0f, watchY), size = Size(size.width, size.height - watchY))
+    val floorY = scale.y(0.0)
+    drawRect(colors.band, topLeft = Offset(scale.left, watchY), size = Size(scale.right - scale.left, floorY - watchY))
     val dashes = PathEffect.dashPathEffect(floatArrayOf(DASH_ON.toPx(), DASH_OFF.toPx()))
-    drawLine(colors.watch, Offset(0f, watchY), Offset(size.width, watchY), strokeWidth = WATCH_STROKE.toPx(), pathEffect = dashes)
+    drawLine(colors.watch, Offset(scale.left, watchY), Offset(scale.right, watchY), strokeWidth = WATCH_STROKE.toPx(), pathEffect = dashes)
     val changedY = scale.y(CHANGED_LINE)
-    drawLine(colors.changed, Offset(0f, changedY), Offset(size.width, changedY), strokeWidth = CHANGED_STROKE.toPx())
+    drawLine(colors.changed, Offset(scale.left, changedY), Offset(scale.right, changedY), strokeWidth = CHANGED_STROKE.toPx())
 }
 
 private fun DrawScope.drawTrendLine(shown: List<CheckRecord>, scale: ChartScale, color: Color) {
@@ -198,10 +239,9 @@ private fun DrawScope.drawTrendLine(shown: List<CheckRecord>, scale: ChartScale,
 }
 
 /**
- * One mark per check. Kaan's rule is that a status is a shape and a word, never a colour alone, but a
- * shape only counts where it can be read: when the points sit too close for a shape of at least
- * [MIN_GLYPH_SIDE], the chart falls back to small dots in the status colour, and the shape and the word
- * are carried by the selected reading under the chart and by the History list.
+ * One mark per check. Kaan's rule is that a status is a shape and a word, never a colour alone, so every
+ * check is drawn as its status shape. The chart shows at most [CHART_MAX_POINTS] checks, which keeps each
+ * shape wide enough to read on a small phone; there is no colour-only dot.
  */
 private fun DrawScope.drawPoints(
     shown: List<CheckRecord>,
@@ -212,19 +252,13 @@ private fun DrawScope.drawPoints(
     ringColor: Color,
 ) {
     val side = min(MAX_GLYPH_SIDE.toPx(), scale.step * GLYPH_SPACING_SHARE)
-    val isShapeReadable = side >= MIN_GLYPH_SIDE.toPx()
     shown.forEachIndexed { i, r ->
         val center = Offset(scale.x(i), scale.y(r.score))
-        val fill = fills.getValue(r.status)
-        if (isShapeReadable) {
-            drawStatus(r.status, fill, marks.getValue(r.status), origin = Offset(center.x - side / 2f, center.y - side / 2f), side = side)
-        } else {
-            drawCircle(fill, radius = DOT_RADIUS.toPx(), center = center)
-        }
+        val origin = Offset(center.x - side / 2f, center.y - side / 2f)
+        drawStatus(r.status, fills.getValue(r.status), marks.getValue(r.status), origin = origin, side = side)
     }
-    val ringRadius = if (isShapeReadable) side * RING_SHARE else DOT_RING_RADIUS.toPx()
     val ringCenter = Offset(scale.x(pick), scale.y(shown[pick].score))
-    drawCircle(ringColor, radius = ringRadius, center = ringCenter, style = Stroke(width = RING_STROKE.toPx()))
+    drawCircle(ringColor, radius = side * RING_SHARE, center = ringCenter, style = Stroke(width = RING_STROKE.toPx()))
 }
 
 /** The chosen check as shape plus words. A polite live region, so a screen reader says it when the choice moves. */
@@ -261,21 +295,33 @@ private fun trendSentence(shown: List<CheckRecord>, lang: Language): String? {
     val n = shown.size
     return when (trendOf(shown)) {
         null -> null
-        Trend.FURTHER -> Ui.t(lang, "Getting further from normal over the last $n checks", "पिछली $n जाँचों में मशीन सामान्य स्थिति से दूर जा रही है")
-        Trend.CLOSER -> Ui.t(lang, "Getting closer to normal over the last $n checks", "पिछली $n जाँचों में मशीन सामान्य स्थिति के पास आ रही है")
-        Trend.BACK_NEAR_NORMAL -> Ui.t(lang, "Back near normal over the last $n checks", "पिछली $n जाँचों में मशीन फिर सामान्य स्थिति के पास है")
+        Trend.FURTHER -> Ui.t(lang, "Getting further from this machine's normal over the last $n checks", "पिछली $n जाँचों में मशीन सामान्य स्थिति से दूर जा रही है")
+        Trend.CLOSER -> Ui.t(lang, "Getting closer to this machine's normal over the last $n checks", "पिछली $n जाँचों में मशीन सामान्य स्थिति के पास आ रही है")
+        Trend.BACK_NEAR_NORMAL -> Ui.t(lang, "Back near this machine's normal over the last $n checks", "पिछली $n जाँचों में मशीन फिर सामान्य स्थिति के पास है")
         Trend.STEADY -> Ui.t(lang, "Staying about the same over the last $n checks", "पिछली $n जाँचों में मशीन लगभग एक जैसी रही")
     }
 }
 
-/** What a screen reader says for the whole chart: the direction first, then the counts and the latest check. */
-private fun chartDescription(shown: List<CheckRecord>, lang: Language): String {
+/**
+ * What a screen reader says for the whole chart: the direction first, then the counts (against this
+ * machine's own normal) and the latest check. [total] is every check on file, [shown] the drawn ones.
+ */
+private fun chartDescription(shown: List<CheckRecord>, total: Int, lang: Language): String {
     val counts = CheckStatus.entries.mapNotNull { status ->
         val n = shown.count { it.status == status }
         if (n == 0) null else "$n ${Explainer.shortStatusLabel(status, lang).lowercase()}"
     }.joinToString(", ")
     val latest = Explainer.statusLabel(shown.last().status, lang)
-    val body = Ui.t(lang, "${shown.size} checks: $counts. Latest: $latest.", "${shown.size} जाँचें: ${counts}। सबसे नई: ${latest}।")
+    val scope = if (total > shown.size) {
+        Ui.t(lang, "Last ${shown.size} of $total checks", "$total में से आख़िरी ${shown.size} जाँचें")
+    } else {
+        Ui.t(lang, "${shown.size} checks", "${shown.size} जाँचें")
+    }
+    val body = Ui.t(
+        lang,
+        "$scope, against this machine's own normal: $counts. Latest: $latest.",
+        "$scope, इस मशीन की अपनी सामान्य स्थिति से तुलना में: ${counts}। सबसे नई: ${latest}।",
+    )
     val trend = trendSentence(shown, lang) ?: return body
     return Ui.t(lang, "$trend. $body", "${trend}। $body")
 }

@@ -71,7 +71,7 @@ fun KaanRoot(c: AppController) {
             is Screen.MachineDetail -> c.open(Screen.MachineList)
             is Screen.Result -> c.open(Screen.MachineDetail(s.id))
             Screen.Lab -> if (c.labBusy) c.requestCancel() else c.open(Screen.MachineList)
-            Screen.About -> c.open(Screen.MachineList)
+            Screen.About -> c.closeAbout()
             Screen.MachineList -> Unit
         }
     }

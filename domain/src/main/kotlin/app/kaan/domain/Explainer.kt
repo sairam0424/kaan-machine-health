@@ -61,7 +61,7 @@ object Explainer {
             CheckStatus.NORMAL -> "इस मशीन के लिए सामान्य"
             CheckStatus.WATCH -> "सामान्य से थोड़ा अलग"
             CheckStatus.CHANGED -> "सामान्य से काफ़ी अलग"
-            CheckStatus.SIGNAL_LOST -> "मशीन का कंपन या आवाज़ नहीं मिली"
+            CheckStatus.SIGNAL_LOST -> "मशीन महसूस नहीं हुई"
         }
     }
 
@@ -99,7 +99,7 @@ object Explainer {
     private fun adviceFor(record: CheckRecord, lang: Language, pointerText: String?): List<String> = when (record.status) {
         CheckStatus.NORMAL -> listOf(t(lang,
             "Sound and vibration are close to what this machine normally shows.",
-            "आवाज़ और कंपन वैसे ही हैं जैसे यह मशीन आम तौर पर दिखाती है।"))
+            "आवाज़ और कंपन उसके क़रीब हैं जो यह मशीन आम तौर पर दिखाती है।"))
         CheckStatus.SIGNAL_LOST -> listOf(t(lang,
             "Is the machine running, and is the phone pressed flat on it? Try again.",
             "क्या मशीन चल रही है और फ़ोन उस पर सपाट दबा है? फिर से जाँचें।"))
@@ -187,7 +187,7 @@ object Explainer {
             "रिकॉर्डिंग बहुत छोटी थी। पूरे समय फ़ोन को मशीन पर रखें।")
         ProblemCode.TOO_QUIET -> t(lang,
             "Could not feel the machine. Is it running, and is the phone pressed on it?",
-            "मशीन का कंपन या आवाज़ नहीं मिली। क्या मशीन चल रही है और फ़ोन उस पर दबा है?")
+            "मशीन महसूस नहीं हुई। क्या मशीन चल रही है और फ़ोन उस पर दबा है?")
         ProblemCode.UNSTEADY -> t(lang,
             "The phone moved too much. Press it flat and hold it steady.",
             "फ़ोन बहुत हिला। उसे सपाट दबाकर स्थिर पकड़ें।")
@@ -226,7 +226,10 @@ object Explainer {
             val e = explain(record, lang)
             lines += dateTimeText(record.atEpochMs, lang, zone)
             lines += e.headline
-            lines += e.lines
+            lines += e.changeLines
+            // The "look first" pointer is a guess, so the record shows it only for a clear change, and says what it is.
+            if (record.status == CheckStatus.CHANGED) e.pointerLine?.let { lines += pointerLabel(lang) + it }
+            lines += e.adviceLines.filterNot { it == e.pointerLine }
         }
         val recent = machine.checks.takeLast(6).reversed()
         if (recent.isNotEmpty()) {
@@ -238,6 +241,11 @@ object Explainer {
         lines += footer(lang)
         return lines
     }
+
+    /** Put in front of the "Look first at ..." pointer wherever it is shown outside the result screen's own framing. */
+    fun pointerLabel(lang: Language): String = t(lang,
+        "A general place to start (a guess, not a finding): ",
+        "शुरू करने की एक आम जगह (अनुमान, निष्कर्ष नहीं): ")
 
     fun footer(lang: Language): String = t(lang,
         "Kaan shows what changed, not why. If it keeps changing, ask a mechanic.",
