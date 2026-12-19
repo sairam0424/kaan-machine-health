@@ -77,6 +77,13 @@ data class CheckRecord(
     val flatChange: Boolean = false,
     val notes: List<ChangeNote> = emptyList(),
     val baselineChecks: Int = 0,
+    /**
+     * True when the check differed enough to be CHANGED but no recent earlier check had been flagged, so it is shown
+     * as WATCH until a repeat agrees. One odd check is not a trend.
+     */
+    val awaitingConfirmation: Boolean = false,
+    /** How much evidence backs a flagged check (see [EvidenceStrength]); null for NORMAL and SIGNAL_LOST. Not a probability. */
+    val evidence: EvidenceLevel? = null,
 )
 
 @Serializable
@@ -94,6 +101,11 @@ data class Machine(
     val schemaVersion: Int = SCHEMA_VERSION,
     /** True for the built-in example machine: its history is illustrative, not a recording. */
     val isSample: Boolean = false,
+    /**
+     * When the machine's current baseline was completed (the time of its latest baseline check). A flagged check made
+     * against an earlier, discarded baseline cannot confirm a new one. Zero for machines saved before this existed.
+     */
+    val baselineSinceEpochMs: Long = 0L,
 ) {
     /** Forget the learned normal (history is kept) so the machine can be taught again, for example after a repair. */
     fun withoutBaseline(): Machine = copy(vibration = null, sound = null)

@@ -127,12 +127,14 @@ object Cli {
         out.appendLine("|---|---|---|---|---|---|")
         for (path in checks) {
             val dir = File(path)
-            val outcome = CheckEngine.run(machine, CaptureFiles.toRecordingInput(CaptureFiles.read(dir)), 0)
+            // Each capture is judged on its own against the baseline: calibration needs the single-check status, not the app's repeat rule.
+            val outcome = CheckEngine.run(machine, CaptureFiles.toRecordingInput(CaptureFiles.read(dir)), 0, confirm = false)
             out.appendLine(row(dir.name, outcome))
         }
         out.appendLine()
         out.appendLine("Baseline: ${baselines.joinToString(", ") { File(it).name }}. " +
-            "Thresholds are the initial values (z ${DriftThresholds().watchZ}/${DriftThresholds().changedZ}, spread floor ${DriftThresholds().priorSigmaDb} dB); score 1.0 is the CHANGED line.")
+            "Thresholds are the initial values (z ${DriftThresholds().watchZ}/${DriftThresholds().changedZ}, spread floor ${DriftThresholds().priorSigmaDb} dB); score 1.0 is the CHANGED line. " +
+            "Each check is judged alone; the app shows CHANGED only when an earlier check was also flagged.")
         return 0
     }
 
@@ -184,7 +186,12 @@ object Cli {
         val base = fmt("%s: strongest frequency %.1f Hz, RMS %.4f %s, quality: %s (%.0f s analysed)",
             name, r.profile.peakHz, r.profile.totalRms, unit, quality, r.analysedSeconds)
         // The RMS above is the 3 to 160 Hz band total; the gate judges a slightly different number, so say which one.
-        if (learningGate) base + fmt("; gate RMS %.4f %s, a baseline check needs at least %.3f", r.rms, unit, VibrationPipeline.BASELINE_THRESHOLDS.minRms) else base
+        val gate = if (learningGate) fmt("; gate RMS %.4f %s, a baseline check needs at least %.3f", r.rms, unit, VibrationPipeline.BASELINE_THRESHOLDS.minRms) else ""
+        // Logged, never judged: how the vibration is shared between the phone's axes, to learn from real recordings what loose contact does.
+        val axes = r.axisEnergyShare.takeIf { it.size == 3 }?.let { s ->
+            fmt("; axis share x %.0f%%, y %.0f%%, z %.0f%%", 100 * s[0], 100 * s[1], 100 * s[2])
+        }.orEmpty()
+        base + gate + axes
     } catch (e: InvalidRecordingException) {
         "$name: not analysed (${e.reason}): ${e.message}"
     } catch (e: IllegalArgumentException) {

@@ -247,8 +247,11 @@ object Explainer {
             // The "look first" pointer is a guess, so the record shows it only for a clear change, and says what it is.
             if (record.status == CheckStatus.CHANGED) e.pointerLine?.let { lines += pointerLabel(lang) + it }
             lines += e.adviceLines.filterNot { it == e.pointerLine }
-            // A record is passed on to a mechanic or a manager without the screen around it, so it carries the same caution.
-            if (record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED) lines += repeatAdvice(lang)
+            // A record is passed on to a mechanic or a manager without the screen around it, so it carries the same evidence
+            // line and the same caution.
+            val flagged = record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED
+            if (flagged) EvidenceStrength.line(record, lang)?.let { lines += it }
+            if (flagged) lines += repeatAdvice(lang)
         }
         val recent = machine.checks.takeLast(6).reversed()
         if (recent.isNotEmpty()) {
