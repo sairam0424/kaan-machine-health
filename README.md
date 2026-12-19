@@ -3,7 +3,7 @@
 [![ci](https://github.com/sairam0424/kaan-machine-health/actions/workflows/ci.yml/badge.svg)](https://github.com/sairam0424/kaan-machine-health/actions/workflows/ci.yml)
 
 **iQOO Builders Cup, India Edition | Track: Open Innovation | Team: Not-Human's (solo lead)**
-**Status: working prototype (17 Dec 2026). Built and tested on synthetic recordings and an emulator. Not yet validated on real machines: see [section 3a](#3a-what-exists-today).**
+**Status: working prototype (19 Dec 2026). Built and tested on synthetic recordings, an emulator and a real phone (idle). Not yet validated on real machines: see [section 3a](#3a-what-exists-today).**
 
 > Hold your phone to a pump, mill or motor for 30 seconds. Kaan learns that machine's normal, then tells you when it changes.
 
@@ -38,14 +38,14 @@ Small machines run India's livelihoods: borewell pumps, flour and rice mills, wo
 |---|---|
 | Signal core in pure Kotlin: FFT, Welch spectra, band powers, anti-aliasing, quality gate | Nameplate scan with the camera |
 | Per-machine baseline, drift scoring, baseline consistency check | On-device LLM wording (today the text is fixed English and Hindi templates) |
-| Android app (Kotlin, Jetpack Compose): add machines, 30-second check, result, history and trend chart, share, English / Hindi | Placement guidance and per-placement baselines (today: one baseline per machine, "use the same spot") |
+| Android app (Kotlin, Jetpack Compose): onboarding, a sample machine, guided 30-second check with live signal meters, result with what changed, history and trend chart, share, English / Hindi, light and dark | Placement guidance and per-placement baselines (today: one baseline per machine, "use the same spot") |
 | Lab screen to record raw field data, and a laptop tool that analyses it with the same code | PDF export |
-| 112 automated tests; runs on an emulator | Calibration and validation on real machines (due before the final) |
+| 123 automated tests; runs on an emulator and on a real phone | Calibration and validation on real machines (due before the final) |
 
 Known limits, stated plainly:
 
 - **The decision thresholds are initial values, not calibrated.** Independent review simulations suggest a healthy machine may show "a little different" fairly often if hand placement varies by about 3 dB. Calibrating them on real recordings is the next step; the laptop tool has a `scatter` command for exactly that.
-- **Nothing has run on a real machine or a real phone yet.** The emulator has no real vibration or sound, so a successful check is covered by tests only.
+- **Nothing has been recorded on a real running machine yet.** The emulator has no real vibration or sound, so a successful check is covered by tests only. On a real phone (Realme 3 Pro, Android 11) we measured that the accelerometer delivers about 400 Hz, the 48 kHz microphone works, and an idle phone on a table shows a vibration floor of about 0.04 m/s². The vibration quality gate now uses that floor: while Kaan learns a machine's normal, a recording within 1.5x of it is refused ("no machine signal"), so a stopped machine cannot become "normal"; and a still phone is no longer told it "moved too much", because steadiness is not judged on sensor noise. The 1.5 is a judgement from one phone, not a calibrated value, and none of this says anything yet about a running machine.
 - **The Hindi text has not been read by a native speaker.**
 - **A change can have many causes** (a different press, a neighbouring machine, load). Kaan says what changed, not why.
 
@@ -95,7 +95,7 @@ Stack: Kotlin and Jetpack Compose. The signal core, domain logic and laptop tool
 Requires JDK 21 and the Android SDK (platform 37, build-tools 36). Put `sdk.dir=<path>` in `local.properties` or set `ANDROID_HOME`.
 
 ```
-./gradlew :core-dsp:test :domain:test :tools:test   # 112 tests, no phone needed
+./gradlew :core-dsp:test :domain:test :tools:test   # 123 tests, no phone needed
 ./gradlew :app:assembleDebug                         # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :tools:run --args="analyze <capture-folder>"
 ./gradlew :tools:run --args="evaluate --baseline A --baseline B --baseline C <check-folders...>"
@@ -133,6 +133,16 @@ Field recordings come from the app's Lab screen. They are saved under `/sdcard/A
 | Android limits background sensing | Foreground check by design |
 | LLM output quality in Hindi is unproven | No LLM in the prototype: fixed Hindi and English templates (Hindi still needs a native read) |
 | Overclaiming | No diagnosis claims; the app says what changed, not why |
+
+## 11a. Design of the app
+
+The interface was designed from five evidence reviews, and each rule below traces to what survived verification there:
+
+- **Status never rests on colour alone.** Every state is a different shape with a mark and a word (circle and tick: normal; triangle and bang: a little different; diamond and bang: clearly different; open ring: no signal). The same shapes mark the trend chart, and the two threshold lines differ by dash pattern as well as colour. (WCAG 1.4.1, Android accessibility guidance.)
+- **Large, bilingual, one thumb.** 56 dp touch targets, a 64 dp primary action pinned to the bottom, 18 sp body text with about 1.5x line height for Devanagari, and an always-visible English / Hindi switch. The Hindi text is still unreviewed by a native speaker.
+- **Guided capture.** A drawn placement picture, a countdown ring, then a progress ring with live vibration and sound meters and a gentle hint if no vibration is felt. A rejected check says which channel failed and why, and nothing is saved.
+- **Honest results.** The answer comes first in plain words, then what changed per frequency band with a direction arrow and dB. A flagged check asks for a repeat before anyone acts, and every result states that Kaan can raise false alarms and miss real problems.
+- **A way in without a machine.** A clearly labelled sample machine (example data, cannot be checked) lets anyone see a full result, the trend and the history. The microphone permission is asked only when the first check is recorded.
 
 ## 12. References
 
