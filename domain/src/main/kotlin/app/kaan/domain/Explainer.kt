@@ -165,7 +165,7 @@ object Explainer {
         if (code == ProblemCode.UNSTEADY && channel == Channel.SOUND) {
             t(lang,
                 "The sound kept changing during the recording (other machines or people nearby). Wait for a steadier moment and try again.",
-                "रिकॉर्डिंग के दौरान आवाज़ बदलती रही (पास की दूसरी मशीनें या लोग)। जब आवाज़ थोड़ी शांत हो, तब फिर कोशिश करें।")
+                "रिकॉर्डिंग के दौरान आवाज़ बदलती रही (पास की दूसरी मशीनें या लोग)। आवाज़ ज़्यादा स्थिर होने तक रुकें और फिर कोशिश करें।")
         } else {
             genericProblemText(code, lang)
         }
@@ -204,7 +204,7 @@ object Explainer {
             "This check is very different from the earlier normal checks. Press the phone in the same spot with the machine running normally and try again. If the machine really changed, use \"Learn normal again\".",
             "यह जाँच पहले की सामान्य जाँचों से बहुत अलग है। मशीन के सामान्य चलते समय फ़ोन को उसी जगह दबाकर फिर कोशिश करें। अगर मशीन सच में बदल गई है तो \"सामान्य स्थिति फिर से सिखाएँ\" चुनें।")
         ProblemCode.UNSUPPORTED_DEVICE -> t(lang,
-            "This phone's motion sensor or microphone is too slow for Kaan, so it cannot check machines. Trying again will not help.",
+            "This phone's vibration sensor or microphone is too slow for Kaan, so it cannot check machines. Trying again will not help.",
             "इस फ़ोन का कंपन सेंसर या माइक्रोफ़ोन Kaan के लिए बहुत धीमा है, इसलिए यह मशीनें नहीं जाँच सकता। दोबारा कोशिश से कुछ नहीं बदलेगा।")
         ProblemCode.MICROPHONE_BLOCKED -> t(lang,
             "No sound from the microphone. Check it is on, not in use by a call, and that Kaan has microphone permission. Then try again.",

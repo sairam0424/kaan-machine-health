@@ -63,7 +63,46 @@ sealed interface ResultUi {
     data class BaselineSaved(val have: Int, val need: Int) : ResultUi
     data class Scored(val record: CheckRecord) : ResultUi
     data class Rejected(val problems: List<Problem>) : ResultUi
-    data class Failed(val message: String) : ResultUi
+    /**
+     * [message] is the sentence in the language chosen when the failure happened. The result screen words the
+     * failure from [reason] in the language chosen now, and falls back to [message] for [FailureReason.UNKNOWN].
+     */
+    data class Failed(val message: String, val reason: FailureReason = FailureReason.UNKNOWN) : ResultUi
+}
+
+/** Why a check ended in a failure, with its plain sentence in both languages (the one place these sentences live). */
+enum class FailureReason(val en: String, val hi: String) {
+    CHECK_FAILED(
+        "Something went wrong while checking. Nothing was saved. Please try again.",
+        "जाँच के दौरान कुछ गड़बड़ हो गई। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें।",
+    ),
+    SAVE_FAILED(
+        "Could not save the result. The phone storage may be full. Please try again.",
+        "नतीजा सहेजा नहीं जा सका। हो सकता है फ़ोन की जगह भर गई हो। फिर से कोशिश करें।",
+    ),
+    NO_SENSOR(
+        "This phone has no vibration sensor, so Kaan cannot check machines on it. Trying again will not help.",
+        "इस फ़ोन में कंपन सेंसर नहीं है, इसलिए Kaan इस पर मशीनें नहीं जाँच सकता। दोबारा कोशिश से कुछ नहीं बदलेगा।",
+    ),
+    SENSOR_DID_NOT_START(
+        "The phone's vibration sensor did not start. If sensors are switched off in the phone's settings, switch them on, then try again.",
+        "फ़ोन का कंपन सेंसर चालू नहीं हो सका। अगर फ़ोन की सेटिंग में सेंसर बंद हैं तो उन्हें चालू करें, फिर कोशिश करें।",
+    ),
+    MIC_DID_NOT_START(
+        "The microphone did not start. Close any call or other app that is using it, then try again.",
+        "माइक्रोफ़ोन चालू नहीं हो सका। कोई कॉल या दूसरा ऐप उसे इस्तेमाल कर रहा हो तो उसे बंद करें, फिर कोशिश करें।",
+    ),
+    MIC_STOPPED(
+        "The microphone stopped during the recording. Nothing was saved. Please try again.",
+        "रिकॉर्डिंग के बीच में माइक्रोफ़ोन रुक गया। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें।",
+    ),
+
+    /** A reason this version does not know: the screen shows the message the failure arrived with. */
+    UNKNOWN("", ""),
+    ;
+
+    /** False only when repeating the check cannot help (the phone has no vibration sensor). */
+    val isRetryUseful: Boolean get() = this != NO_SENSOR
 }
 
 /** What the Lab screen is doing. */
@@ -303,7 +342,8 @@ class AppController(private val context: Context) {
                 post { screen = Screen.MachineDetail(machineId) }
             } catch (e: Exception) {
                 Log.w(TAG, "check failed", e)
-                post { screen = Screen.Result(machineId, ResultUi.Failed(checkFailedMessage(e))) }
+                val reason = failureReasonOf(e)
+                post { screen = Screen.Result(machineId, failed(reason)) }
             } finally {
                 scan.finish()
                 post { cancelPrompt = false }
@@ -406,45 +446,28 @@ class AppController(private val context: Context) {
         is PersistResult.Rejected -> ResultUi.Rejected(problems)
         is PersistResult.SaveFailed -> {
             Log.w(TAG, "could not save the check result: $reason")
-            ResultUi.Failed(
-                Ui.t(
-                    language,
-                    "Could not save the result. The phone storage may be full. Please try again.",
-                    "नतीजा सहेजा नहीं जा सका। हो सकता है फ़ोन की जगह भर गई हो। फिर से कोशिश करें।",
-                ),
-            )
+            failed(FailureReason.SAVE_FAILED)
         }
     }
 
+    /** A failed result for [reason], with the fallback message in the language chosen now. Not for [FailureReason.UNKNOWN]. */
+    private fun failed(reason: FailureReason): ResultUi.Failed =
+        ResultUi.Failed(Ui.t(language, reason.en, reason.hi), reason)
+
     /**
-     * Plain sentences for a failure: the technical reason is logged, never shown to the user. The setup
-     * failures [ScanSession] reports (no motion sensor, sensor or microphone would not start) get their own
-     * sentence; anything else gets the generic one. They are told apart by their message, so a reworded
-     * message only falls back to the generic sentence.
+     * Why a scan failed: the technical reason is logged, never shown to the user. The setup failures [ScanSession]
+     * reports (no motion sensor, sensor or microphone would not start, microphone stopped) each get their own
+     * reason; anything else is the generic one. They are told apart by their message, so a reworded message
+     * only falls back to the generic reason.
      */
-    private fun checkFailedMessage(error: Exception): String {
-        val reason = if (error is IllegalStateException) error.message.orEmpty() else ""
+    private fun failureReasonOf(error: Exception): FailureReason {
+        val text = if (error is IllegalStateException) error.message.orEmpty() else ""
         return when {
-            reason.contains(NO_MOTION_SENSOR_MARK) -> Ui.t(
-                language,
-                "This phone has no vibration sensor, so Kaan cannot check machines on it. Trying again will not help.",
-                "इस फ़ोन में कंपन सेंसर नहीं है, इसलिए Kaan इस पर मशीनें नहीं जाँच सकता। दोबारा कोशिश से कुछ नहीं बदलेगा।",
-            )
-            reason.contains(MOTION_SENSOR_START_MARK) -> Ui.t(
-                language,
-                "The phone's vibration sensor did not start. If sensors are switched off in the phone's settings, switch them on, then try again.",
-                "फ़ोन का कंपन सेंसर चालू नहीं हो सका। अगर फ़ोन की सेटिंग में सेंसर बंद हैं तो उन्हें चालू करें, फिर कोशिश करें।",
-            )
-            reason.contains(MICROPHONE_MARK) -> Ui.t(
-                language,
-                "The microphone did not start. Close any call or other app that is using it, then try again.",
-                "माइक्रोफ़ोन चालू नहीं हो सका। कोई कॉल या दूसरा ऐप उसे इस्तेमाल कर रहा हो तो उसे बंद करें, फिर कोशिश करें।",
-            )
-            else -> Ui.t(
-                language,
-                "Something went wrong while checking. Nothing was saved. Please try again.",
-                "जाँच के दौरान कुछ गड़बड़ हो गई। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें।",
-            )
+            text.contains(NO_MOTION_SENSOR_MARK) -> FailureReason.NO_SENSOR
+            text.contains(MOTION_SENSOR_START_MARK) -> FailureReason.SENSOR_DID_NOT_START
+            text.contains(MICROPHONE_STOPPED_MARK) -> FailureReason.MIC_STOPPED
+            text.contains(MICROPHONE_MARK) -> FailureReason.MIC_DID_NOT_START
+            else -> FailureReason.CHECK_FAILED
         }
     }
 
@@ -460,12 +483,13 @@ class AppController(private val context: Context) {
     }
 
     /**
-     * The name for a machine added without one: "Pump", then "Pump 2", "Pump 3" for more of the same kind.
-     * It is the first of those not already used as a machine name, so a deleted or renamed machine never
-     * leaves a duplicate or a gap that matters.
+     * The name for a machine added without one: "Pump", then "Pump 2", "Pump 3" for more of the same kind;
+     * a machine of no particular kind is "Machine", "Machine 2" and so on, never "Other". It is the first of
+     * those not already used as a machine name, so a deleted or renamed machine never leaves a duplicate or
+     * a gap that matters.
      */
     private fun defaultMachineName(kind: MachineKind): String {
-        val base = Ui.kindName(kind, language)
+        val base = if (kind == MachineKind.OTHER) Ui.t(language, "Machine", "मशीन") else Ui.kindName(kind, language)
         val taken = machines.map { it.name.trim().lowercase() }.toSet()
         if (base.lowercase() !in taken) return base
         val number = generateSequence(2) { it + 1 }.first { "$base $it".lowercase() !in taken }
@@ -528,6 +552,7 @@ class AppController(private val context: Context) {
         // Fragments of the messages ScanSession throws when a scan cannot even start.
         private const val NO_MOTION_SENSOR_MARK = "no accelerometer"
         private const val MOTION_SENSOR_START_MARK = "start the accelerometer"
+        private const val MICROPHONE_STOPPED_MARK = "stopped during the recording"
         private const val MICROPHONE_MARK = "microphone"
     }
 }

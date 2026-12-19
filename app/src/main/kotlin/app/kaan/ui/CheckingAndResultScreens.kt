@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.kaan.AppController
 import app.kaan.CheckPhase
+import app.kaan.FailureReason
 import app.kaan.ResultUi
 import app.kaan.Screen
 import app.kaan.domain.CheckEngine
@@ -72,11 +73,17 @@ private const val QUIET_VIBRATION_LEVEL = 0.15f
 /** The "seconds done" line changes only this often, so a screen reader is not made to read every second. */
 private const val MILESTONE_SECONDS = 10
 
-/** A Rejected headline longer than this many words is shortened or replaced by the plain one; the full text sits under "More details". */
-private const val HEADLINE_MAX_WORDS = 12
-private const val HEADLINE_MIN_WORDS = 3
+/**
+ * A Rejected headline is the first sentence of the first problem. When that sentence is longer than this many
+ * words the plain "That check could not be used" is the headline instead, and the full text sits under "More details".
+ */
+private const val HEADLINE_MAX_WORDS = 25
+
+/** The sentence after the headline is shown under it only when it is at most this many words; else it sits under "More details". */
+private const val INSTRUCTION_MAX_WORDS = 20
 
 private const val SENTENCE_ENDINGS = ".?!।"
+private val SENTENCE_BREAK = Regex("(?<=[$SENTENCE_ENDINGS])\\s+")
 private const val PERCENT_SCALE = 100
 private val REJECTED_GLYPH_SIZE = 48.dp
 private val SPINNER_SIZE = 72.dp
@@ -241,7 +248,7 @@ private fun MeterRow(label: String, level: Float, lang: Language, enoughFrom: Fl
     val percent = (level.coerceIn(0f, 1f) * PERCENT_SCALE).roundToInt()
     val percentText = Ui.t(lang, "$percent percent", "$percent प्रतिशत")
     val isEnough = enoughFrom != null && level >= enoughFrom
-    val word = if (enoughFrom == null) null else if (isEnough) Ui.t(lang, "Enough", "काफ़ी") else Ui.t(lang, "Too quiet", "बहुत धीमा")
+    val word = if (enoughFrom == null) null else if (isEnough) Ui.t(lang, "Enough", "काफ़ी है") else Ui.t(lang, "Too quiet", "बहुत धीमा")
     Column(Modifier.mergedRow(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -258,7 +265,7 @@ private fun EnoughCaption(enoughFrom: Float, lang: Language) {
     Row(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
         Spacer(Modifier.weight(enoughFrom))
         Text(
-            Ui.t(lang, "Enough from here", "यहाँ से काफ़ी"),
+            Ui.t(lang, "Enough from here", "यहाँ से काफ़ी है"),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f - enoughFrom),
@@ -356,9 +363,12 @@ private fun startCheckGuarded(c: AppController, machineId: String, context: Cont
     openAppSettings(context)
 }
 
-/** Repeating the check cannot fix a phone whose sensors are too slow, so it is not offered for that. */
-private fun isRetryUseful(result: ResultUi): Boolean = result is ResultUi.Failed ||
-    (result is ResultUi.Rejected && result.problems.none { it.code == ProblemCode.UNSUPPORTED_DEVICE })
+/** Repeating the check cannot fix a phone with no vibration sensor or with sensors too slow, so it is not offered for those. */
+private fun isRetryUseful(result: ResultUi): Boolean = when (result) {
+    is ResultUi.Failed -> result.reason.isRetryUseful
+    is ResultUi.Rejected -> result.problems.none { it.code == ProblemCode.UNSUPPORTED_DEVICE }
+    is ResultUi.BaselineSaved, is ResultUi.Scored -> false
+}
 
 @Composable
 private fun ResultActions(c: AppController, machineId: String, result: ResultUi, lang: Language) {
@@ -376,7 +386,12 @@ private fun ResultActions(c: AppController, machineId: String, result: ResultUi,
             SecondaryButton(Ui.t(lang, "Back to the machine", "मशीन पर वापस"), onClick = backToMachine)
         }
         else -> {
-            PrimaryButton(Ui.t(lang, "Done", "हो गया"), onClick = backToMachine)
+            // A failure that trying again cannot fix has nothing to "finish": the way on is back to the machine.
+            val isDeadEnd = result is ResultUi.Failed
+            PrimaryButton(
+                if (isDeadEnd) Ui.t(lang, "Back to the machine", "मशीन पर वापस") else Ui.t(lang, "Done", "हो गया"),
+                onClick = backToMachine,
+            )
             if (result is ResultUi.Scored) {
                 SecondaryButton(Ui.t(lang, "Share check record", "जाँच का रिकॉर्ड साझा करें"), onClick = { c.shareReport(machineId) })
             }
@@ -438,11 +453,27 @@ private fun BaselineSaved(result: ResultUi.BaselineSaved, lang: Language) {
     )
     if (!isLearned) {
         Text(
-            Ui.t(lang, "${result.need} quick checks, about 2 minutes. After the last one, Kaan can answer.",
-                "${result.need} छोटी जाँचें, लगभग 2 मिनट। आख़िरी के बाद Kaan जवाब दे सकेगा।"),
+            learningLine(result.have, lang),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * What is still to do while the machine's normal is being learned: the whole plan when nothing is done yet (the
+ * same sentence as the machine screen), otherwise how many quick checks are left.
+ */
+private fun learningLine(have: Int, lang: Language): String {
+    val total = CheckEngine.BASELINE_CHECKS
+    val left = (total - have).coerceAtLeast(0)
+    return when {
+        left >= total -> Ui.t(lang, "$total quick checks, about 2 minutes. After the third, Kaan can answer.",
+            "$total छोटी जाँचें, करीब 2 मिनट। तीसरी के बाद Kaan जवाब दे सकेगा।")
+        left == 1 -> Ui.t(lang, "1 more quick check. After it, Kaan can answer.",
+            "1 और छोटी जाँच बाकी है। उसके बाद Kaan जवाब दे सकेगा।")
+        else -> Ui.t(lang, "$left more quick checks. After the last one, Kaan can answer.",
+            "$left और छोटी जाँचें बाकी हैं। आख़िरी के बाद Kaan जवाब दे सकेगा।")
     }
 }
 
@@ -507,21 +538,23 @@ private fun Rejected(result: ResultUi.Rejected, lang: Language) {
     val context = LocalContext.current
     // Duplicates are removed and a blocked microphone replaces the "could not feel it" line for that channel.
     val problems = Explainer.visibleProblems(result.problems)
-    val headline = rejectedHeadline(problems, lang)
-    val lines = problems.map { problemLine(it, lang) }
-    RejectedCard(headline, lang)
+    val text = rejectedText(problems, lang)
+    RejectedCard(text.headline, text.instruction, lang)
     if (problems.any { it.code == ProblemCode.MICROPHONE_BLOCKED }) {
         SecondaryButton(
             Ui.t(lang, "Open microphone settings", "माइक्रोफ़ोन सेटिंग खोलें"),
             onClick = { openAppSettings(context) },
         )
     }
-    if (lines.isNotEmpty() && (lines.size > 1 || lines.first() != headline)) MoreDetails(lines, lang)
+    if (text.details.isNotEmpty()) MoreDetails(text.details, lang)
 }
 
-/** One problem as the headline, an open ring (a check that gave nothing, not an alarm) and the plain fact that nothing was saved. */
+/**
+ * One problem as the headline with its instruction under it, an open ring (a check that gave nothing, not an alarm)
+ * and the plain fact that nothing was saved.
+ */
 @Composable
-private fun RejectedCard(headline: String, lang: Language) {
+private fun RejectedCard(headline: String, instruction: String?, lang: Language) {
     val palette = statusPalette(CheckStatus.SIGNAL_LOST)
     KCard(modifier = Modifier.mergedRow().asAnnouncedHeading(), container = palette.container) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -532,6 +565,9 @@ private fun RejectedCard(headline: String, lang: Language) {
                 color = palette.onContainer,
                 modifier = Modifier.weight(1f),
             )
+        }
+        if (instruction != null) {
+            Text(instruction, style = MaterialTheme.typography.bodyMedium, color = palette.onContainer)
         }
         Text(
             Ui.t(lang, "Nothing was saved.", "कुछ भी सहेजा नहीं गया।"),
@@ -565,51 +601,39 @@ private fun channelPrefix(problem: Problem, lang: Language): String =
 private fun problemLine(problem: Problem, lang: Language): String =
     channelPrefix(problem, lang) + Explainer.problemText(problem.code, lang, problem.channel)
 
-/** The first visible problem as a short headline, or a plain fallback when it cannot be said in [HEADLINE_MAX_WORDS] words. */
-private fun rejectedHeadline(problems: List<Problem>, lang: Language): String {
-    val fallback = Ui.t(lang, "That check could not be used", "यह जाँच इस्तेमाल नहीं हो सकी")
-    val first = problems.firstOrNull() ?: return fallback
-    val headline = shortHeadline(Explainer.problemText(first.code, lang, first.channel)) ?: return fallback
-    return channelPrefix(first, lang) + headline
+/** What a rejected check shows: the headline, the one instruction under it (if any), and the rest for "More details". */
+private data class RejectedText(val headline: String, val instruction: String?, val details: List<String>)
+
+/**
+ * The first sentence of the first visible problem is the headline, and the next sentence of that same problem is
+ * the instruction under it. Every other sentence and every other problem goes to [RejectedText.details]. A first
+ * sentence longer than [HEADLINE_MAX_WORDS] words (or none) gives the plain headline, and the whole text goes to
+ * the details. An instruction longer than [INSTRUCTION_MAX_WORDS] words stays in the details too. The rule counts
+ * sentences and words, so English and Hindi get the same structure for the same problem.
+ */
+private fun rejectedText(problems: List<Problem>, lang: Language): RejectedText {
+    val generic = Ui.t(lang, "That check could not be used", "यह जाँच इस्तेमाल नहीं हो सकी")
+    val first = problems.firstOrNull() ?: return RejectedText(generic, null, emptyList())
+    val sentences = splitSentences(Explainer.problemText(first.code, lang, first.channel))
+    val lead = sentences.firstOrNull()?.takeIf { wordCount(it) <= HEADLINE_MAX_WORDS }
+        ?: return RejectedText(generic, null, problems.map { problemLine(it, lang) })
+    val instruction = sentences.getOrNull(1)?.takeIf { wordCount(it) <= INSTRUCTION_MAX_WORDS }
+    val remaining = sentences.drop(if (instruction == null) 1 else 2).joinToString(" ")
+    val prefix = channelPrefix(first, lang)
+    val firstDetails = if (remaining.isEmpty()) emptyList() else listOf(prefix + remaining)
+    val others = problems.drop(1).map { problemLine(it, lang) }
+    return RejectedText(prefix + lead, instruction, firstDetails + others)
 }
 
-/** The text's first sentence if it is short enough, else its first clause (up to a comma or bracket), else null. */
-private fun shortHeadline(text: String): String? {
-    val sentence = firstSentence(text)
-    if (wordCount(sentence) <= HEADLINE_MAX_WORDS) return sentence
-    val clause = sentence.substringBefore(',').substringBefore('(').trim()
-    return clause.takeIf { it != sentence.trim() && wordCount(it) in HEADLINE_MIN_WORDS..HEADLINE_MAX_WORDS }
-}
-
-private fun firstSentence(text: String): String {
-    val end = text.indexOfFirst { it in SENTENCE_ENDINGS }
-    return if (end < 0) text else text.substring(0, end + 1)
-}
+/** Splits at a full stop, question mark, exclamation mark or Hindi danda followed by a space. */
+private fun splitSentences(text: String): List<String> =
+    text.split(SENTENCE_BREAK).map { it.trim() }.filter { it.isNotEmpty() }
 
 private fun wordCount(text: String): Int = text.split(' ').count { it.isNotBlank() }
 
-/** An English and a Hindi sentence for one known failure, so the card follows the language chosen now, not at failure time. */
-private data class FailureText(val en: String, val hi: String)
-
-/**
- * The two sentences AppController puts into [ResultUi.Failed]. A message that matches neither (for example if the
- * controller wording changes) is shown as it arrived, so nothing is lost.
- */
-private val KNOWN_FAILURES = listOf(
-    FailureText(
-        "Something went wrong while checking. Nothing was saved. Please try again.",
-        "जाँच के दौरान कुछ गड़बड़ हो गई। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें।",
-    ),
-    FailureText(
-        "Could not save the result. The phone storage may be full. Please try again.",
-        "नतीजा सहेजा नहीं जा सका। हो सकता है फ़ोन की जगह भर गई हो। फिर से कोशिश करें।",
-    ),
-)
-
-private fun failureMessage(message: String, lang: Language): String {
-    val known = KNOWN_FAILURES.firstOrNull { it.en == message || it.hi == message } ?: return message
-    return Ui.t(lang, known.en, known.hi)
-}
+/** The failure sentence in the language chosen now. A reason this version does not know shows the message it arrived with. */
+private fun failureMessage(result: ResultUi.Failed, lang: Language): String =
+    if (result.reason == FailureReason.UNKNOWN) result.message else Ui.t(lang, result.reason.en, result.reason.hi)
 
 @Composable
 private fun Failed(result: ResultUi.Failed, lang: Language) {
@@ -620,7 +644,7 @@ private fun Failed(result: ResultUi.Failed, lang: Language) {
             color = MaterialTheme.colorScheme.onErrorContainer,
         )
         Text(
-            failureMessage(result.message, lang),
+            failureMessage(result, lang),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onErrorContainer,
         )
