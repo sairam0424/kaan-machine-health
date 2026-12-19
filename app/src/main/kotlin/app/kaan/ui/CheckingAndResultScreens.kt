@@ -81,6 +81,7 @@ private val QUIET_VIBRATION_LEVEL: Float = LiveLevel.CLEAR_VIBRATION
 
 private const val RING_DIGIT_FRACTION = 0.4f
 private val MIN_RING = 140.dp
+private val ROOMY_RING = 190.dp
 private val MAX_RING = 220.dp
 
 /** The "seconds done" line changes only this often, so a screen reader is not made to read every second. */
@@ -212,7 +213,8 @@ private fun RecordingRing(phase: CheckPhase.Recording, seconds: Int, totalSecond
                 Text("$seconds", style = ringDigitStyle(ring), color = MaterialTheme.colorScheme.primary)
                 Text(
                     Ui.t(lang, "of $totalSeconds seconds", "$totalSeconds सेकंड में से"),
-                    style = MaterialTheme.typography.bodyMedium,
+                    // Below the digit the ring's inner circle is narrow: on a small ring the caption is smaller so it stays inside.
+                    style = if (ring >= ROOMY_RING) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
