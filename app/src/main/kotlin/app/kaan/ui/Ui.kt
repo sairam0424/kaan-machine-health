@@ -4,21 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import app.kaan.domain.CheckStatus
+import app.kaan.domain.Explainer
 import app.kaan.domain.Language
 import app.kaan.domain.MachineKind
-import app.kaan.domain.Explainer
 import java.text.DateFormat
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
@@ -32,13 +22,6 @@ fun openAppSettings(context: Context) {
 object Ui {
     fun t(lang: Language, en: String, hi: String): String = if (lang == Language.EN) en else hi
 
-    fun statusColor(status: CheckStatus): Color = when (status) {
-        CheckStatus.NORMAL -> Color(0xFF2E7D32)
-        CheckStatus.WATCH -> Color(0xFFB26A00)
-        CheckStatus.CHANGED -> Color(0xFFC62828)
-        CheckStatus.SIGNAL_LOST -> Color(0xFF546E7A)
-    }
-
     fun kindName(kind: MachineKind, lang: Language): String = when (kind) {
         MachineKind.PUMP -> t(lang, "Pump", "पंप")
         MachineKind.MOTOR -> t(lang, "Motor", "मोटर")
@@ -48,33 +31,23 @@ object Ui {
         MachineKind.OTHER -> t(lang, "Other", "अन्य")
     }
 
+    /** "3 hours ago" style text for a check time. */
+    fun ago(thenMs: Long, lang: Language): String =
+        Explainer.relativeTime(thenMs, System.currentTimeMillis(), lang, ZoneId.systemDefault())
+
     // DateFormat is costly to build and not thread-safe; the UI formats on the main thread only.
     // The locale is part of the key so a language change at runtime is honoured.
     private var cachedLocale: Locale? = null
     private var cachedFormat: DateFormat? = null
 
-    fun dateTime(epochMs: Long): String {
-        val locale = Locale.getDefault()
+    /** The date in the app's own language, not the phone's: a Hindi screen should not show English month names. */
+    fun dateTime(epochMs: Long, lang: Language): String {
+        val locale = if (lang == Language.HI) Locale.forLanguageTag("hi-IN") else Locale.getDefault()
         val format = cachedFormat?.takeIf { cachedLocale == locale }
             ?: DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).also {
                 cachedLocale = locale
                 cachedFormat = it
             }
         return format.format(Date(epochMs))
-    }
-}
-
-@Composable
-fun StatusBadge(status: CheckStatus, lang: Language, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .background(Ui.statusColor(status), RoundedCornerShape(50))
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-    ) {
-        Text(
-            Explainer.statusLabel(status, lang),
-            color = Color.White,
-            style = MaterialTheme.typography.labelLarge,
-        )
     }
 }

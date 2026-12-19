@@ -20,7 +20,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Kaan"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/Theme.Kaan">
         <!-- The Activity handles these changes itself, so dark-mode, font or language changes
              do not restart it in the middle of a 30-second recording. -->
         <activity

@@ -30,6 +30,7 @@ import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
 import app.kaan.domain.PersistResult
 import app.kaan.domain.Problem
+import app.kaan.domain.SampleMachine
 import app.kaan.domain.ScanLifecycle
 import app.kaan.domain.ScanPhase
 import app.kaan.ui.Ui
@@ -49,7 +50,7 @@ sealed interface Screen {
 
 sealed interface CheckPhase {
     data class GetReady(val secondsLeft: Int) : CheckPhase
-    data class Recording(val elapsedMs: Long, val totalMs: Long) : CheckPhase
+    data class Recording(val elapsedMs: Long, val totalMs: Long, val vibration: Float = 0f, val sound: Float = 0f) : CheckPhase
     data object Analysing : CheckPhase
 }
 
@@ -66,7 +67,13 @@ sealed interface LabUi {
 
     /** Counting down so the phone can be put on the machine before the recording starts. */
     data class GetReady(val secondsLeft: Int) : LabUi
-    data class Recording(val elapsedMs: Long, val totalMs: Long, val samples: Int) : LabUi
+    data class Recording(
+        val elapsedMs: Long,
+        val totalMs: Long,
+        val samples: Int,
+        val vibration: Float = 0f,
+        val sound: Float = 0f,
+    ) : LabUi
 
     /** The recording is complete and is being written to the phone. It can no longer be cancelled. */
     data object Saving : LabUi
@@ -106,6 +113,9 @@ class AppController(private val context: Context) {
     /** True while the "stop this recording?" question is on screen. */
     var cancelPrompt by mutableStateOf(false); private set
 
+    /** False until the user has seen the welcome pages once. */
+    var onboarded by mutableStateOf(prefs.getBoolean(KEY_ONBOARDED, false)); private set
+
     /** A message the user must see (for example a failed save), shown until dismissed. */
     var notice by mutableStateOf<String?>(null); private set
 
@@ -129,6 +139,26 @@ class AppController(private val context: Context) {
 
     fun dismissNotice() {
         notice = null
+    }
+
+    fun finishOnboarding() {
+        onboarded = true
+        prefs.edit().putBoolean(KEY_ONBOARDED, true).apply()
+    }
+
+    fun chooseLanguage(target: Language) {
+        if (language == target) return
+        language = target
+        prefs.edit().putString(KEY_LANGUAGE, language.name).apply()
+    }
+
+    /** Opens the built-in example machine (creating it the first time), for people with no machine at hand. */
+    fun openSample() {
+        val sample = machine(SampleMachine.ID) ?: SampleMachine.create(System.currentTimeMillis()).also {
+            guarded("Could not open the sample", "सैंपल नहीं खुल सका") { repository.save(it) } ?: return
+            replaceMachine(it)
+        }
+        screen = Screen.MachineDetail(sample.id)
     }
 
     fun toggleLanguage() {
@@ -204,6 +234,11 @@ class AppController(private val context: Context) {
     /** Counts down, records 30 seconds, analyses on the phone and saves the result. */
     fun startCheck(machineId: String) {
         val machine = machine(machineId) ?: return
+        if (machine.isSample) {
+            tell(Ui.t(language, "This is example data, not a real machine, so it cannot be checked. Add your own machine to record.",
+                "यह उदाहरण का डेटा है, असली मशीन नहीं, इसलिए इसकी जाँच नहीं हो सकती। रिकॉर्ड करने के लिए अपनी मशीन जोड़ें।"))
+            return
+        }
         if (!scan.start()) return
         // A machine whose sound baseline was made with one microphone source must be checked with the same one.
         val requiredSource = machine.sound?.audioSource
@@ -220,7 +255,7 @@ class AppController(private val context: Context) {
                 val raw = ScanSession(context).run(
                     SCAN_MS, isCancelled = { scan.cancelRequested }, requiredAudioSource = requiredSource,
                 ) { p ->
-                    post { screen = Screen.Checking(machineId, CheckPhase.Recording(p.elapsedMs, p.totalMs)) }
+                    post { screen = Screen.Checking(machineId, CheckPhase.Recording(p.elapsedMs, p.totalMs, p.vibrationLevel, p.soundLevel)) }
                 }
                 // From here the recording is complete and will be saved: there is nothing left to cancel.
                 scan.recordingEnded()
@@ -266,7 +301,7 @@ class AppController(private val context: Context) {
                 scan.recordingStarted()
                 post { lab = LabUi.Recording(0, SCAN_MS, 0) }
                 val raw = ScanSession(context).run(SCAN_MS, isCancelled = { scan.cancelRequested }) { p ->
-                    post { lab = LabUi.Recording(p.elapsedMs, p.totalMs, p.imuSamples) }
+                    post { lab = LabUi.Recording(p.elapsedMs, p.totalMs, p.imuSamples, p.vibrationLevel, p.soundLevel) }
                 }
                 scan.recordingEnded()
                 post {
@@ -389,5 +424,6 @@ class AppController(private val context: Context) {
         const val LAB_PRE_ROLL_SECONDS = 5
         private const val TAG = "Kaan"
         private const val KEY_LANGUAGE = "language"
+        private const val KEY_ONBOARDED = "onboarded"
     }
 }

@@ -3,6 +3,7 @@ package app.kaan.capture
 import android.content.Context
 import android.hardware.SensorManager
 import android.os.SystemClock
+import app.kaan.domain.LiveLevel
 import java.util.concurrent.CancellationException
 
 class RawCapture(
@@ -15,6 +16,10 @@ class ScanProgress(
     val elapsedMs: Long,
     val totalMs: Long,
     val imuSamples: Int,
+    /** 0 to 1: how strongly the phone is vibrating right now (see LiveLevel). */
+    val vibrationLevel: Float = 0f,
+    /** 0 to 1: how loud the microphone hears right now. */
+    val soundLevel: Float = 0f,
 )
 
 /** Runs the accelerometer and the microphone together for a fixed time. Blocking: call off the UI thread. */
@@ -57,7 +62,13 @@ class ScanSession(private val context: Context) {
         try {
             while (true) {
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
-                onProgress(ScanProgress(elapsed, durationMs, imu.sampleCount))
+                onProgress(
+                    ScanProgress(
+                        elapsed, durationMs, imu.sampleCount,
+                        vibrationLevel = LiveLevel.vibration(imu.recentRms()),
+                        soundLevel = LiveLevel.sound(audio.recentRms()),
+                    ),
+                )
                 if (isCancelled()) {
                     cancelled = true
                     break
