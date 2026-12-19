@@ -2,6 +2,7 @@ package app.kaan.domain
 
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
@@ -17,6 +18,12 @@ class Explanation(
     val changeLines: List<String> = emptyList(),
     /** The rest of [lines]: where to look first, and cautions. Always `changeLines + adviceLines == lines`. */
     val adviceLines: List<String> = emptyList(),
+    /**
+     * The "Look first at ..." sentence, or null when there is none. It is also one of [adviceLines] (and so
+     * of [lines]); a screen can match it there to show it apart from the plain advice. It is a general
+     * pointer, not a finding about this machine.
+     */
+    val pointerLine: String? = null,
 )
 
 /**
@@ -31,19 +38,30 @@ object Explainer {
     private const val MINUTE_MS = 60_000L
     private const val HOUR_MS = 60 * MINUTE_MS
     private const val DAY_MS = 24 * HOUR_MS
+    private const val WEEK_MS = 7 * DAY_MS
+
+    private val EN_DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+    private val EN_DAY_MONTH_YEAR = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+
+    /** Month names in plain everyday Hindi, so a Hindi screen never shows an English month. */
+    private val HINDI_MONTHS = listOf(
+        "जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून",
+        "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर",
+    )
 
     fun statusLabel(status: CheckStatus, lang: Language): String = when (lang) {
         Language.EN -> when (status) {
             CheckStatus.NORMAL -> "Normal for this machine"
             CheckStatus.WATCH -> "A little different from normal"
             CheckStatus.CHANGED -> "Clearly different from normal"
-            CheckStatus.SIGNAL_LOST -> "No machine signal found"
+            CheckStatus.SIGNAL_LOST -> "Could not feel the machine"
         }
         Language.HI -> when (status) {
             CheckStatus.NORMAL -> "इस मशीन के लिए सामान्य"
             CheckStatus.WATCH -> "सामान्य से थोड़ा अलग"
-            CheckStatus.CHANGED -> "सामान्य से साफ़ अलग"
-            CheckStatus.SIGNAL_LOST -> "मशीन का सिग्नल नहीं मिला"
+            CheckStatus.CHANGED -> "सामान्य से काफ़ी अलग"
+            CheckStatus.SIGNAL_LOST -> "मशीन का कंपन या आवाज़ नहीं मिली"
         }
     }
 
@@ -53,50 +71,61 @@ object Explainer {
             CheckStatus.NORMAL -> "Normal"
             CheckStatus.WATCH -> "A little different"
             CheckStatus.CHANGED -> "Clearly different"
-            CheckStatus.SIGNAL_LOST -> "No signal"
+            CheckStatus.SIGNAL_LOST -> "Not felt"
         }
         Language.HI -> when (status) {
             CheckStatus.NORMAL -> "सामान्य"
             CheckStatus.WATCH -> "थोड़ा अलग"
-            CheckStatus.CHANGED -> "साफ़ अलग"
-            CheckStatus.SIGNAL_LOST -> "सिग्नल नहीं"
+            CheckStatus.CHANGED -> "काफ़ी अलग"
+            CheckStatus.SIGNAL_LOST -> "मशीन महसूस नहीं हुई"
         }
     }
 
     fun explain(record: CheckRecord, lang: Language): Explanation {
-        val change = ArrayList<String>()
-        val advice = ArrayList<String>()
-        when (record.status) {
-            CheckStatus.NORMAL -> advice += t(lang, "Sound and vibration are close to what this machine normally shows.",
-                "आवाज़ और कंपन वैसे ही हैं जैसे यह मशीन आम तौर पर दिखाती है।")
-            CheckStatus.SIGNAL_LOST -> advice += t(lang,
-                "Is the machine running, and is the phone pressed flat on it? Try again.",
-                "क्या मशीन चल रही है और फ़ोन उस पर सपाट दबा है? फिर से जाँचें।")
-            else -> {
-                record.notes.forEach { change += changeLine(it, lang) }
-                // Where to look first follows the strongest change only, and only when it is an increase.
-                record.notes.firstOrNull()?.takeIf { it.deltaDb > 0.0 }?.let { advice += pointer(it, lang) }
-                if (record.notes.isNotEmpty() && record.notes.all { it.channel == Channel.SOUND }) {
-                    advice += t(lang,
-                        "Only the microphone noticed a change, and it hears the whole room. Check for other noise nearby, then repeat the check.",
-                        "सिर्फ़ माइक्रोफ़ोन ने बदलाव पकड़ा है, और वह पूरे कमरे की आवाज़ सुनता है। आस-पास की दूसरी आवाज़ें देखें और जाँच दोबारा करें।")
-                }
-                if (record.notes.isNotEmpty() && record.notes.all { it.deltaDb < 0.0 }) {
-                    advice += t(lang,
-                        "Lower than normal: the machine may be running slower, without load, or be switched off.",
-                        "सामान्य से कम: मशीन धीमी चल रही हो, बिना लोड के हो या बंद हो सकती है।")
-                }
-                if (record.flatChange) {
-                    advice += t(lang,
-                        "All frequencies moved together. Pressing the phone differently can do this, so repeat the check holding the phone the same way.",
-                        "सभी आवृत्तियाँ साथ बदलीं। फ़ोन को अलग तरह से दबाने से भी ऐसा हो सकता है, इसलिए फ़ोन को पहले जैसा पकड़कर दोबारा जाँचें।")
-                }
-            }
-        }
-        return Explanation(statusLabel(record.status, lang), change + advice, footer(lang), change, advice)
+        val change = if (showsChange(record.status)) record.notes.map { changeLine(it, lang) } else emptyList()
+        // Where to look first follows the strongest change only, and only when it is an increase.
+        val pointerText = if (showsChange(record.status)) pointerFor(record, lang) else null
+        val advice = adviceFor(record, lang, pointerText)
+        return Explanation(statusLabel(record.status, lang), change + advice, footer(lang), change, advice, pointerText)
     }
 
-    /** "just now", "3 hours ago", "yesterday", or a date for older checks, in English or Hindi. */
+    /** NORMAL and SIGNAL_LOST have no changed bands to describe; every other status does. */
+    private fun showsChange(status: CheckStatus): Boolean =
+        status != CheckStatus.NORMAL && status != CheckStatus.SIGNAL_LOST
+
+    private fun pointerFor(record: CheckRecord, lang: Language): String? =
+        record.notes.firstOrNull()?.takeIf { it.deltaDb > 0.0 }?.let { pointer(it, lang) }
+
+    private fun adviceFor(record: CheckRecord, lang: Language, pointerText: String?): List<String> = when (record.status) {
+        CheckStatus.NORMAL -> listOf(t(lang,
+            "Sound and vibration are close to what this machine normally shows.",
+            "आवाज़ और कंपन वैसे ही हैं जैसे यह मशीन आम तौर पर दिखाती है।"))
+        CheckStatus.SIGNAL_LOST -> listOf(t(lang,
+            "Is the machine running, and is the phone pressed flat on it? Try again.",
+            "क्या मशीन चल रही है और फ़ोन उस पर सपाट दबा है? फिर से जाँचें।"))
+        else -> changeAdvice(record, lang, pointerText)
+    }
+
+    private fun changeAdvice(record: CheckRecord, lang: Language, pointerText: String?): List<String> = buildList {
+        pointerText?.let { add(it) }
+        if (record.notes.isNotEmpty() && record.notes.all { it.channel == Channel.SOUND }) {
+            add(t(lang,
+                "Only the microphone noticed a change, and it hears the whole room. Check for other noise nearby, then repeat the check.",
+                "सिर्फ़ माइक्रोफ़ोन ने बदलाव पकड़ा है, और वह पूरे कमरे की आवाज़ सुनता है। आस-पास की दूसरी आवाज़ें देखें और जाँच दोबारा करें।"))
+        }
+        if (record.notes.isNotEmpty() && record.notes.all { it.deltaDb < 0.0 }) {
+            add(t(lang,
+                "Lower than normal: the machine may be running slower, without load, or be switched off.",
+                "सामान्य से कम: मशीन धीमी चल रही हो, बिना लोड के हो या बंद हो सकती है।"))
+        }
+        if (record.flatChange) {
+            add(t(lang,
+                "The whole sound and vibration moved together. Pressing the phone differently can do this, so repeat the check holding the phone the same way.",
+                "पूरी आवाज़ और कंपन एक साथ बदले। फ़ोन को अलग तरह से दबाने से भी ऐसा हो सकता है, इसलिए फ़ोन को पहले जैसा पकड़कर दोबारा जाँचें।"))
+        }
+    }
+
+    /** "just now", "3 hours ago", "yesterday", or a date (in the chosen language) for older checks. */
     fun relativeTime(thenMs: Long, nowMs: Long, lang: Language, zone: ZoneId): String {
         val diff = nowMs - thenMs
         val minutes = diff / MINUTE_MS
@@ -107,13 +136,25 @@ object Explainer {
             diff < HOUR_MS -> t(lang, "$minutes min ago", "$minutes मिनट पहले")
             diff < DAY_MS -> if (hours == 1L) t(lang, "1 hour ago", "1 घंटा पहले") else t(lang, "$hours hours ago", "$hours घंटे पहले")
             diff < 2 * DAY_MS -> t(lang, "yesterday", "कल")
-            diff < 7 * DAY_MS -> t(lang, "$days days ago", "$days दिन पहले")
+            diff < WEEK_MS -> t(lang, "$days days ago", "$days दिन पहले")
             else -> {
                 val then = Instant.ofEpochMilli(thenMs).atZone(zone)
                 val sameYear = then.year == Instant.ofEpochMilli(nowMs).atZone(zone).year
-                DateTimeFormatter.ofPattern(if (sameYear) "d MMM" else "d MMM yyyy", Locale.ENGLISH).format(then)
+                dateText(then, lang, withYear = !sameYear)
             }
         }
+    }
+
+    /** "12 Dec" or "12 Dec 2025" in English; "12 दिसंबर" or "12 दिसंबर 2025" in Hindi. */
+    private fun dateText(then: ZonedDateTime, lang: Language, withYear: Boolean): String = when (lang) {
+        Language.EN -> (if (withYear) EN_DAY_MONTH_YEAR else EN_DAY_MONTH).format(then)
+        Language.HI -> "${then.dayOfMonth} ${HINDI_MONTHS[then.monthValue - 1]}" + if (withYear) " ${then.year}" else ""
+    }
+
+    /** "12 Dec 2025, 14:05" in English; the Hindi form uses a Hindi month name and the same 24-hour clock. */
+    private fun dateTimeText(epochMs: Long, lang: Language, zone: ZoneId): String {
+        val at = Instant.ofEpochMilli(epochMs).atZone(zone)
+        return "${dateText(at, lang, withYear = true)}, ${CLOCK.format(at)}"
     }
 
     /**
@@ -124,14 +165,14 @@ object Explainer {
         if (code == ProblemCode.UNSTEADY && channel == Channel.SOUND) {
             t(lang,
                 "The sound kept changing during the recording (other machines or people nearby). Wait for a steadier moment and try again.",
-                "रिकॉर्डिंग के दौरान आवाज़ बदलती रही (पास की दूसरी मशीनें या लोग)। थोड़ी स्थिर आवाज़ का समय देखकर फिर कोशिश करें।")
+                "रिकॉर्डिंग के दौरान आवाज़ बदलती रही (पास की दूसरी मशीनें या लोग)। जब आवाज़ थोड़ी शांत हो, तब फिर कोशिश करें।")
         } else {
             genericProblemText(code, lang)
         }
 
     /**
-     * The problems worth showing: duplicates removed, and no "no machine signal" for a channel whose
-     * input is blocked (the blocked microphone is the real reason, and the better advice).
+     * The problems worth showing: duplicates removed, and no "could not feel the machine" for a channel
+     * whose input is blocked (the blocked microphone is the real reason, and the better advice).
      */
     fun visibleProblems(problems: List<Problem>): List<Problem> {
         val blocked = problems.filter { it.code == ProblemCode.MICROPHONE_BLOCKED }.map { it.channel }.toSet()
@@ -145,8 +186,8 @@ object Explainer {
             "The recording was too short. Keep the phone on the machine for the full time.",
             "रिकॉर्डिंग बहुत छोटी थी। पूरे समय फ़ोन को मशीन पर रखें।")
         ProblemCode.TOO_QUIET -> t(lang,
-            "No machine signal was found. Is the machine running, and is the phone pressed on it?",
-            "मशीन का सिग्नल नहीं मिला। क्या मशीन चल रही है और फ़ोन उस पर दबा है?")
+            "Could not feel the machine. Is it running, and is the phone pressed on it?",
+            "मशीन का कंपन या आवाज़ नहीं मिली। क्या मशीन चल रही है और फ़ोन उस पर दबा है?")
         ProblemCode.UNSTEADY -> t(lang,
             "The phone moved too much. Press it flat and hold it steady.",
             "फ़ोन बहुत हिला। उसे सपाट दबाकर स्थिर पकड़ें।")
@@ -157,14 +198,14 @@ object Explainer {
             "The phone returned unusable data. Try again.",
             "फ़ोन से इस्तेमाल लायक डेटा नहीं आया। फिर से कोशिश करें।")
         ProblemCode.RATE_MISMATCH -> t(lang,
-            "The sensor ran at a different speed than when this machine's baseline was recorded. Try again.",
-            "सेंसर की गति मशीन की बेसलाइन रिकॉर्ड करते समय से अलग थी। फिर से कोशिश करें।")
+            "The sensor ran at a different speed than when this machine's normal was learned. Try again.",
+            "सेंसर की गति मशीन की सामान्य स्थिति सीखते समय से अलग थी। फिर से कोशिश करें।")
         ProblemCode.INCONSISTENT_BASELINE -> t(lang,
-            "This check is very different from the earlier healthy checks. Press the phone in the same spot with the machine running normally and try again. If the machine really changed, use \"Learn normal again\".",
-            "यह जाँच पहले की सही जाँचों से बहुत अलग है। मशीन के सामान्य चलते समय फ़ोन को उसी जगह दबाकर फिर कोशिश करें। अगर मशीन सच में बदल गई है तो \"सामान्य स्थिति फिर से सिखाएँ\" चुनें।")
+            "This check is very different from the earlier normal checks. Press the phone in the same spot with the machine running normally and try again. If the machine really changed, use \"Learn normal again\".",
+            "यह जाँच पहले की सामान्य जाँचों से बहुत अलग है। मशीन के सामान्य चलते समय फ़ोन को उसी जगह दबाकर फिर कोशिश करें। अगर मशीन सच में बदल गई है तो \"सामान्य स्थिति फिर से सिखाएँ\" चुनें।")
         ProblemCode.UNSUPPORTED_DEVICE -> t(lang,
-            "This phone's accelerometer or microphone is too slow for Kaan, so it cannot check machines. Trying again will not help.",
-            "इस फ़ोन का एक्सेलेरोमीटर या माइक्रोफ़ोन Kaan के लिए बहुत धीमा है, इसलिए यह मशीनें नहीं जाँच सकता। दोबारा कोशिश से कुछ नहीं बदलेगा।")
+            "This phone's motion sensor or microphone is too slow for Kaan, so it cannot check machines. Trying again will not help.",
+            "इस फ़ोन का कंपन सेंसर या माइक्रोफ़ोन Kaan के लिए बहुत धीमा है, इसलिए यह मशीनें नहीं जाँच सकता। दोबारा कोशिश से कुछ नहीं बदलेगा।")
         ProblemCode.MICROPHONE_BLOCKED -> t(lang,
             "The microphone gave no sound at all. It may be switched off in the phone's quick settings or privacy settings, in use by a call or another app, or its permission may be off. Fix that and try again.",
             "माइक्रोफ़ोन से बिल्कुल आवाज़ नहीं आई। वह फ़ोन की क्विक सेटिंग या प्राइवेसी सेटिंग में बंद हो सकता है, किसी कॉल या दूसरे ऐप में इस्तेमाल हो रहा हो सकता है, या उसकी अनुमति बंद हो सकती है। इसे ठीक करके फिर कोशिश करें।")
@@ -173,18 +214,17 @@ object Explainer {
             "माइक्रोफ़ोन या सेंसर की सेटिंग वैसी नहीं है जैसी इस मशीन को जोड़ते समय थी (जैसे ऐप अपडेट हुआ, या फ़ोन ने दूसरा माइक्रोफ़ोन इस्तेमाल किया)। एक बार फिर कोशिश करें; बार-बार हो तो \"सामान्य स्थिति फिर से सिखाएँ\" चुनें।")
     }
 
-    /** Lines for a one-page health record: the machine, today's result, recent history. */
+    /** Lines for a one-page check record: the machine, today's result, recent history. */
     fun reportLines(machine: Machine, record: CheckRecord?, lang: Language, zone: ZoneId): List<String> {
-        val formatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH).withZone(zone)
         val lines = ArrayList<String>()
-        lines += t(lang, "Machine health record: ${machine.name}", "मशीन स्वास्थ्य रिकॉर्ड: ${machine.name}")
+        lines += t(lang, "Machine check record: ${machine.name}", "मशीन की जाँच का रिकॉर्ड: ${machine.name}")
         machine.nameplate?.let { np ->
             val parts = listOfNotNull(np.make, np.power, np.rpm?.let { "$it rpm" })
             if (parts.isNotEmpty()) lines += parts.joinToString(", ")
         }
         if (record != null) {
             val e = explain(record, lang)
-            lines += formatter.format(Instant.ofEpochMilli(record.atEpochMs))
+            lines += dateTimeText(record.atEpochMs, lang, zone)
             lines += e.headline
             lines += e.lines
         }
@@ -192,7 +232,7 @@ object Explainer {
         if (recent.isNotEmpty()) {
             lines += t(lang, "Recent checks", "हाल की जाँचें")
             recent.forEach {
-                lines += "${formatter.format(Instant.ofEpochMilli(it.atEpochMs))}  ${statusLabel(it.status, lang)}"
+                lines += "${dateTimeText(it.atEpochMs, lang, zone)}  ${statusLabel(it.status, lang)}"
             }
         }
         lines += footer(lang)
