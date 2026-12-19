@@ -58,7 +58,7 @@ import app.kaan.ui.theme.Dimens
 private const val LARGE_TEXT_SCALE = 1.3f
 
 /** Screens narrower than this (dp) also get the language switch on its own row: a 360 dp phone cannot fit both. */
-private const val NARROW_SCREEN_WIDTH_DP = 400
+private const val NARROW_SCREEN_WIDTH_DP = 380
 
 /** With large text the pinned bottom bar takes at most this share of the screen height before it scrolls. */
 private const val BOTTOM_BAR_MAX_HEIGHT_FRACTION = 0.45f

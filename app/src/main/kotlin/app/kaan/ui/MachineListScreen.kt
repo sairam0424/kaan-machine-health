@@ -48,6 +48,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.kaan.AppController
 import app.kaan.Screen
@@ -439,11 +440,15 @@ private fun NameField(lang: Language, name: String, onChange: (String) -> Unit, 
     )
 }
 
+private const val PICKER_SINGLE_COLUMN_FONT_SCALE = 1.3f
+
 /** The six machine types as big single-choice tiles, grouped so a screen reader says "1 of 6" and so on. */
 @Composable
 private fun KindPicker(lang: Language, kind: MachineKind, onPick: (MachineKind) -> Unit) {
+    // One tile per row at large text: a two-column tile is too narrow for 'Compressor' and breaks mid-word.
+    val columns = if (LocalDensity.current.fontScale > PICKER_SINGLE_COLUMN_FONT_SCALE) 1 else 2
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        MachineKind.entries.chunked(2).forEach { row ->
+        MachineKind.entries.chunked(columns).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 row.forEach { k ->
                     ChoiceTile(Ui.kindName(k, lang), selected = k == kind, onClick = { onPick(k) }, modifier = Modifier.weight(1f))
