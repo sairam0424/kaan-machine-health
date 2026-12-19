@@ -55,6 +55,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
     }
 
+    override fun onResume() {
+        super.onResume()
+        controller.onActivityResumed()
+    }
+
     override fun onStop() {
         super.onStop()
         // The accelerometer delivers nothing to a background app, so a running recording would be silent.

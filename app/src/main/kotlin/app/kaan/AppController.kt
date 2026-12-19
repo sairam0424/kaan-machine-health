@@ -10,6 +10,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.kaan.capture.CaptureExporter
@@ -235,6 +236,16 @@ class AppController(private val context: Context) {
         scan.confirmCancel()
     }
 
+    /**
+     * Counts how often the app came back to the front. Screens watch it to re-read things that can change while the
+     * app is away, such as the microphone permission switched on under Settings.
+     */
+    var resumeCount by mutableIntStateOf(0); private set
+
+    fun onActivityResumed() {
+        resumeCount++
+    }
+
     /** The sensors stop when the app is not visible, so a recording cannot continue in the background. */
     fun onActivityStopped() {
         if (scan.onLeftScreen() != LeftScreenAction.STOP_AND_TELL) return
@@ -351,20 +362,23 @@ class AppController(private val context: Context) {
     fun deleteRecordings() {
         if (scan.phase != ScanPhase.IDLE) return
         Thread({
-            val removed = try {
+            val removal = try {
                 CaptureExporter.deleteAll(context)
             } catch (e: Exception) {
                 Log.w(TAG, "could not delete recordings", e)
-                -1
+                null
             }
             val left = CaptureExporter.count(context)
             post {
                 recordingCount = left
-                if (removed >= 0) lab = LabUi.Idle
-                notice = if (removed >= 0) {
-                    Ui.t(language, "Deleted $removed recording(s) from this phone.", "इस फ़ोन से $removed रिकॉर्डिंग हटाई गईं।")
-                } else {
-                    Ui.t(language, "Some recordings could not be deleted.", "कुछ रिकॉर्डिंग हटाई नहीं जा सकीं।")
+                if (removal != null && removal.failed == 0) lab = LabUi.Idle
+                // "Deleted" is only said for what is really gone: raw microphone recordings can hold speech.
+                notice = when {
+                    removal == null -> Ui.t(language, "Some recordings could not be deleted.", "कुछ रिकॉर्डिंग हटाई नहीं जा सकीं।")
+                    removal.failed > 0 -> Ui.t(language,
+                        "Deleted ${removal.removed} recording(s). ${removal.failed} could not be deleted and are still on this phone.",
+                        "${removal.removed} रिकॉर्डिंग हटाई गईं। ${removal.failed} हटाई नहीं जा सकीं और अब भी इस फ़ोन पर हैं।")
+                    else -> Ui.t(language, "Deleted ${removal.removed} recording(s) from this phone.", "इस फ़ोन से ${removal.removed} रिकॉर्डिंग हटाई गईं।")
                 }
             }
         }, "kaan-cleanup").start()

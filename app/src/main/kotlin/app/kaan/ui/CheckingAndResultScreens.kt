@@ -14,7 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,8 +40,9 @@ import app.kaan.Screen
 import app.kaan.domain.CheckStatus
 import app.kaan.domain.Explainer
 import app.kaan.domain.Language
-import app.kaan.domain.LiveLevel
+import app.kaan.domain.LevelReading
 import app.kaan.domain.ProblemCode
+import app.kaan.domain.QuietHint
 import app.kaan.ui.components.ChangeBars
 import app.kaan.ui.components.KCard
 import app.kaan.ui.components.LevelMeter
@@ -53,9 +54,10 @@ import app.kaan.ui.components.SecondaryButton
 import app.kaan.ui.components.SectionTitle
 import app.kaan.ui.components.StatusHero
 import app.kaan.ui.components.StepDots
+import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.statusPalette
 
-/** After this many seconds a recording whose vibration never rose above [QUIET_VIBRATION_LEVEL] gets a gentle hint. */
+/** After this many seconds a recording whose vibration has stayed under the gate's line for the last few seconds gets a gentle hint. */
 private const val QUIET_HINT_AFTER_MS = 6_000L
 
 @Composable
@@ -114,9 +116,10 @@ private fun GetReady(phase: CheckPhase.GetReady, lang: Language) {
 
 @Composable
 private fun Recording(phase: CheckPhase.Recording, lang: Language) {
-    // The highest vibration seen so far, so the hint below does not flicker with every sample.
-    var peak by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(phase.vibration) { if (phase.vibration > peak) peak = phase.vibration }
+    // The last few seconds of the live vibration level. The hint is about what the phone feels now: a "highest so far"
+    // would be switched off for good by one early bump (the start buzz, a hand settling the phone).
+    var readings by remember { mutableStateOf(emptyList<LevelReading>()) }
+    LaunchedEffect(phase.elapsedMs) { readings = QuietHint.withReading(readings, LevelReading(phase.elapsedMs, phase.vibration)) }
 
     val seconds = (phase.elapsedMs / 1000).toInt()
     val totalSeconds = (phase.totalMs / 1000).toInt()
@@ -152,8 +155,8 @@ private fun Recording(phase: CheckPhase.Recording, lang: Language) {
         MeterRow(Ui.t(lang, "Vibration", "कंपन"), phase.vibration)
         MeterRow(Ui.t(lang, "Sound", "आवाज़"), phase.sound)
     }
-    // The same line the quality gate uses to refuse "no machine signal", so the hint and the refusal cannot disagree.
-    if (phase.elapsedMs >= QUIET_HINT_AFTER_MS && peak < LiveLevel.CLEAR_VIBRATION) {
+    // The same line the quality gate uses to refuse "no machine signal" while learning (LiveLevel.CLEAR_VIBRATION).
+    if (phase.elapsedMs >= QUIET_HINT_AFTER_MS && QuietHint.isQuiet(readings, phase.elapsedMs)) {
         // A hint, not an error: the amber of "a little different", never the red of a failure.
         val hint = statusPalette(CheckStatus.WATCH)
         // Announced to a screen reader when it appears: the user cannot look away from the machine to find it.
@@ -217,9 +220,11 @@ fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
         }
     }
 
-    // Repeating the check cannot fix a phone whose sensors are too slow, so do not offer it.
+    // Repeating the check cannot fix a phone whose sensors are too slow, so do not offer it. "No machine signal"
+    // tells the user to try again, so that result offers the button too (and no health record to share).
     val retryHelps = result is ResultUi.Failed ||
-        (result is ResultUi.Rejected && result.problems.none { it.code == ProblemCode.UNSUPPORTED_DEVICE })
+        (result is ResultUi.Rejected && result.problems.none { it.code == ProblemCode.UNSUPPORTED_DEVICE }) ||
+        (result is ResultUi.Scored && result.record.status == CheckStatus.SIGNAL_LOST)
 
     ScreenFrame(
         title = Ui.t(lang, "Check result", "जाँच का नतीजा"),
@@ -253,11 +258,18 @@ fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
         },
     ) {
         Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        when (result) {
-            is ResultUi.BaselineSaved -> BaselineSaved(result, lang)
-            is ResultUi.Scored -> Scored(result, lang)
-            is ResultUi.Rejected -> Rejected(result, lang)
-            is ResultUi.Failed -> Failed(result, lang)
+        // The answer is the point of this screen. A screen reader user cannot see it appear, so it is announced
+        // when it does (the haptic tap above is no use to them).
+        Column(
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(Dimens.gap),
+        ) {
+            when (result) {
+                is ResultUi.BaselineSaved -> BaselineSaved(result, lang)
+                is ResultUi.Scored -> Scored(result, lang)
+                is ResultUi.Rejected -> Rejected(result, lang)
+                is ResultUi.Failed -> Failed(result, lang)
+            }
         }
     }
 }
@@ -321,8 +333,7 @@ private fun Scored(result: ResultUi.Scored, lang: Language) {
         // One odd check is not a trend: ask for a repeat before anyone acts, which keeps false alarms cheap.
         KCard(container = MaterialTheme.colorScheme.surfaceVariant) {
             Text(
-                Ui.t(lang, "Not sure? Check again in a few minutes, holding the phone the same way. One odd check is not a trend.",
-                    "पक्का नहीं? कुछ मिनट बाद फ़ोन को उसी तरह पकड़कर फिर जाँचें। एक अलग जाँच रुझान नहीं होती।"),
+                Explainer.repeatAdvice(lang),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

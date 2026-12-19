@@ -45,9 +45,9 @@ object Ui {
     private var cachedLocale: Locale? = null
     private var cachedFormat: DateFormat? = null
 
-    /** The date in the app's own language, not the phone's: a Hindi screen should not show English month names. */
+    /** The date in the app's own language, not the phone's: a Hindi screen should not show English month names, nor an English one Hindi's. */
     fun dateTime(epochMs: Long, lang: Language): String {
-        val locale = if (lang == Language.HI) Locale.forLanguageTag("hi-IN") else Locale.getDefault()
+        val locale = Locale.forLanguageTag(if (lang == Language.HI) "hi-IN" else "en-IN")
         val format = cachedFormat?.takeIf { cachedLocale == locale }
             ?: DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).also {
                 cachedLocale = locale

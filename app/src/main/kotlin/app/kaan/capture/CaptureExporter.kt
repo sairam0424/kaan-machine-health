@@ -48,8 +48,7 @@ object CaptureExporter {
     fun timestamp(): String = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
 
     fun write(context: Context, label: String, raw: RawCapture, stamp: String = timestamp()): File {
-        val safeLabel = label.trim().ifEmpty { "capture" }.replace(Regex("[^A-Za-z0-9_-]+"), "_")
-        val dir = File(capturesDir(context), "${stamp}_$safeLabel")
+        val dir = File(capturesDir(context), CaptureFiles.folderName(stamp, label))
         CaptureFiles.write(dir, raw.toCaptureData(label, stamp))
         return dir
     }
@@ -57,18 +56,15 @@ object CaptureExporter {
     /** Deletes the oldest capture folders beyond [keep], so recordings cannot fill the phone. */
     fun prune(context: Context, keep: Int = KEEP_NEWEST) {
         val folders = capturesDir(context).listFiles { f -> f.isDirectory }?.sortedBy { it.name }.orEmpty()
-        folders.take((folders.size - keep).coerceAtLeast(0)).forEach { it.deleteRecursively() }
+        CaptureFiles.deleteFolders(folders.take((folders.size - keep).coerceAtLeast(0)))
     }
 
     /** Number of saved recordings, so the Lab screen can say what is on the phone. */
     fun count(context: Context): Int = capturesDir(context).listFiles { f -> f.isDirectory }?.size ?: 0
 
-    /** Deletes every saved recording and returns how many were removed. */
-    fun deleteAll(context: Context): Int {
-        val folders = capturesDir(context).listFiles { f -> f.isDirectory }.orEmpty()
-        folders.forEach { it.deleteRecursively() }
-        return folders.size
-    }
+    /** Deletes every saved recording and says how many are gone and how many could not be removed. */
+    fun deleteAll(context: Context): CaptureFiles.Removal =
+        CaptureFiles.deleteFolders(capturesDir(context).listFiles { f -> f.isDirectory }.orEmpty().toList())
 
     private fun capturesDir(context: Context): File = File(context.getExternalFilesDir(null), "captures")
 }

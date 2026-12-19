@@ -41,6 +41,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -69,7 +71,8 @@ fun ScreenFrame(
     bottomBar: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // The pane title is what a screen reader announces when one screen replaces another inside this one Activity.
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).semantics { paneTitle = title }) {
         TopBar(title, lang, onToggleLanguage, onBack, backLabel, menu)
         Column(
             modifier = Modifier
@@ -116,7 +119,7 @@ private fun TopBar(
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+            modifier = Modifier.weight(1f).padding(horizontal = 4.dp).semantics { heading() },
         )
         if (onToggleLanguage != null) LanguageToggle(lang, onToggleLanguage)
         if (menu.isNotEmpty()) OverflowMenu(menu, lang)

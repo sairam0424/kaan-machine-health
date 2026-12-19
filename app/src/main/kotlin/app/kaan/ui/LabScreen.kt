@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,10 @@ fun LabScreen(c: AppController) {
     val context = LocalContext.current
     var label by remember { mutableStateOf("") }
     var permissionDenied by remember { mutableStateOf(false) }
+    // Back from Settings the microphone may be on now: the banner telling the user to turn it on must not stay.
+    LaunchedEffect(c.resumeCount) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) permissionDenied = false
+    }
     var confirmDelete by remember { mutableStateOf(false) }
     val state = c.lab
     val busy = c.labBusy

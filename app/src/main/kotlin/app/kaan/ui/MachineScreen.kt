@@ -66,6 +66,10 @@ fun MachineScreen(c: AppController, machineId: String) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmRelearn by remember { mutableStateOf(false) }
     var permissionDenied by remember { mutableStateOf(false) }
+    // Back from Settings the microphone may be on now: the banner telling the user to turn it on must not stay.
+    LaunchedEffect(c.resumeCount) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) permissionDenied = false
+    }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionDenied = !granted

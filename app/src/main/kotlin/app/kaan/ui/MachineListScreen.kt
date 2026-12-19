@@ -36,6 +36,7 @@ import app.kaan.Screen
 import app.kaan.domain.CheckEngine
 import app.kaan.domain.CheckStatus
 import app.kaan.domain.Language
+import app.kaan.domain.HomeSummary
 import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
 import app.kaan.ui.components.KCard
@@ -88,7 +89,8 @@ fun MachineListScreen(c: AppController) {
             EmptyHome(c, lang)
         } else {
             Summary(machines, lang)
-            machines.forEach { m -> MachineCard(m, lang) { c.open(Screen.MachineDetail(m.id)) } }
+            // The example is rebuilt each time it is opened, so it never ages into a stale, real-looking log.
+            machines.forEach { m -> MachineCard(m, lang) { if (m.isSample) c.openSample() else c.open(Screen.MachineDetail(m.id)) } }
             if (machines.none { it.isSample }) {
                 SecondaryButton(Ui.t(lang, "See a sample machine", "सैंपल मशीन देखें"), onClick = c::openSample)
             }
@@ -108,20 +110,12 @@ fun MachineListScreen(c: AppController) {
 /** How many machines, and how many need a look: the first thing the owner of several machines wants. */
 @Composable
 private fun Summary(machines: List<Machine>, lang: Language) {
-    val real = machines.filterNot { it.isSample }
-    val needLook = real.count { it.baselineComplete && it.checks.lastOrNull()?.status.let { s -> s != null && s != CheckStatus.NORMAL } }
-    val text = when {
-        real.isEmpty() -> Ui.t(lang, "Example machine", "उदाहरण मशीन")
-        needLook == 0 -> Ui.t(lang, "${real.size} ${machines(real.size)}, nothing flagged", "${real.size} मशीन, किसी में बदलाव नहीं मिला")
-        else -> Ui.t(lang, "${real.size} ${machines(real.size)}, $needLook to look at", "${real.size} मशीन, $needLook को देखना है")
-    }
+    val counts = HomeSummary.counts(machines)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (needLook > 0) StatusGlyph(CheckStatus.WATCH, size = 24.dp)
-        Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        if (counts.flagged > 0) StatusGlyph(CheckStatus.WATCH, size = 24.dp)
+        Text(HomeSummary.line(counts, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
-
-private fun machines(count: Int): String = if (count == 1) "machine" else "machines"
 
 /** First run, no machines: say what Kaan does in one line, show how, and offer two ways forward (real or sample). */
 @Composable
