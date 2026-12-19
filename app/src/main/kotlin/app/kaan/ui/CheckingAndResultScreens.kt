@@ -38,6 +38,7 @@ import app.kaan.CheckPhase
 import app.kaan.ResultUi
 import app.kaan.Screen
 import app.kaan.domain.CheckStatus
+import app.kaan.domain.EvidenceStrength
 import app.kaan.domain.Explainer
 import app.kaan.domain.Language
 import app.kaan.domain.LevelReading
@@ -336,6 +337,10 @@ private fun Scored(result: ResultUi.Scored, lang: Language) {
     if (record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED) {
         // One odd check is not a trend: ask for a repeat before anyone acts, which keeps false alarms cheap.
         KCard(container = MaterialTheme.colorScheme.surfaceVariant) {
+            // How much evidence there is, as a word with the number it rests on; never a percentage.
+            EvidenceStrength.line(record, lang)?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
             Text(
                 Explainer.repeatAdvice(lang),
                 style = MaterialTheme.typography.bodyMedium,

@@ -77,6 +77,13 @@ data class CheckRecord(
     val flatChange: Boolean = false,
     val notes: List<ChangeNote> = emptyList(),
     val baselineChecks: Int = 0,
+    /**
+     * True when the check differed enough to be CHANGED but no recent earlier check had been flagged, so it is shown
+     * as WATCH until a repeat agrees. One odd check is not a trend.
+     */
+    val awaitingConfirmation: Boolean = false,
+    /** How much evidence backs a flagged check (see [EvidenceStrength]); null for NORMAL and SIGNAL_LOST. Not a probability. */
+    val evidence: EvidenceLevel? = null,
 )
 
 @Serializable

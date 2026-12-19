@@ -8,6 +8,12 @@ enum class QualityIssue {
 
     /** Every sample was exactly zero: the input is muted, taken by a call, or blocked. Reported next to TOO_QUIET. */
     SILENT_INPUT,
+
+    /** Knocks, touches or voices disturbed too much of the recording to average them away. */
+    DISTURBED,
+
+    /** A stretch of the recording is stuck on one repeated value: a frozen sensor or dropped audio. */
+    DROPOUT,
 }
 
 data class Quality(val issues: List<QualityIssue>) {
@@ -29,6 +35,13 @@ data class QualityThresholds(
      * user's hand.
      */
     val steadyAboveRms: Double = minRms,
+    /**
+     * The most that may be disturbed before the recording is refused: the share of 0.25 to 0.5 s windows whose
+     * level jumps away from their neighbours (a knock, a touch, a voice). Initial value, not calibrated on running machines.
+     */
+    val maxDisturbedFraction: Double = 0.30,
+    /** The most that may sit in stuck runs (a frozen sensor, dropped audio). Initial value, not calibrated. */
+    val maxFlatFraction: Double = 0.02,
 )
 
 object SignalStats {
@@ -71,6 +84,8 @@ object SignalStats {
 }
 
 object QualityGate {
+    private const val WHOLLY_FLAT = 0.98
+
     fun assess(
         durationSeconds: Double,
         rms: Double,
@@ -78,6 +93,8 @@ object QualityGate {
         clipFraction: Double,
         thresholds: QualityThresholds,
         allSamplesZero: Boolean = false,
+        disturbedFraction: Double = 0.0,
+        flatFraction: Double = 0.0,
     ): Quality {
         val issues = ArrayList<QualityIssue>()
         if (durationSeconds < thresholds.minSeconds) issues.add(QualityIssue.TOO_SHORT)
@@ -91,6 +108,9 @@ object QualityGate {
             issues.add(QualityIssue.UNSTEADY)
         }
         if (clipFraction > thresholds.maxClipFraction) issues.add(QualityIssue.CLIPPING)
+        if (disturbedFraction > thresholds.maxDisturbedFraction) issues.add(QualityIssue.DISTURBED)
+        // A recording that is stuck from start to end is "no signal" (TOO_QUIET, SILENT_INPUT), not a dropout.
+        if (flatFraction > thresholds.maxFlatFraction && flatFraction < WHOLLY_FLAT) issues.add(QualityIssue.DROPOUT)
         return Quality(issues)
     }
 }

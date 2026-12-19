@@ -100,6 +100,13 @@ class CliEndToEndTest {
     }
 
     @Test
+    fun analyzeShowsHowTheVibrationIsSharedBetweenTheAxes() {
+        val (code, text) = cli("analyze", capture("fan_axes", seed = 5).path)
+        assertEquals(0, code, text)
+        assertTrue(Regex("axis share x \\d+%, y \\d+%, z \\d+%").containsMatchIn(text), text)
+    }
+
+    @Test
     fun evaluateBuildsABaselineAndScoresEveryCheck() {
         val b1 = capture("base1", 11, a1x = 1.03)
         val b2 = capture("base2", 12, a1x = 1.06)
