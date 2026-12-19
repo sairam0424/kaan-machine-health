@@ -26,7 +26,7 @@ Small machines run India's livelihoods: borewell pumps, flour and rice mills, wo
 
 1. **Check (30 seconds):** the user holds the phone against the machine. Kaan records contact vibration and sound.
 2. **Learn the normal:** the first 3 checks, taken while the machine runs normally, become that machine's own baseline. A check that differs strongly from the earlier ones is refused, so a bad check cannot become "normal". No labelled fault data is needed.
-3. **Score the drift:** on every later check Kaan measures how far the machine has moved from its own normal, per frequency band, and reports Normal, A little different, Clearly different, or No signal.
+3. **Score the drift:** on every later check Kaan measures how far the machine has moved from its own normal, per frequency band, and reports Normal, A little different, Clearly different, or Not felt (no machine vibration or sound found).
 4. **Explain:** if it has drifted, Kaan names the channel and frequency range that changed, by how many dB, and offers generic places to look first (for example "belts, coupling and loose parts"). These pointers are heuristics keyed on the frequency range; they are not findings about the machine.
 5. **Record:** Kaan builds a one-page record (machine, today's result, recent history) that the technician can share as text. Reading the motor nameplate with the camera is planned, not built.
 
@@ -138,7 +138,7 @@ Field recordings come from the app's Lab screen. They are saved under `/sdcard/A
 
 The interface was designed from five evidence reviews, and each rule below traces to what survived verification there:
 
-- **Status never rests on colour alone.** Every state is a different shape with a mark and a word (circle and tick: normal; triangle and bang: a little different; diamond and bang: clearly different; open ring: no signal). The same shapes mark the trend chart, and the two threshold lines differ by dash pattern as well as colour. (WCAG 1.4.1, Android accessibility guidance.)
+- **Status never rests on colour alone.** Every state is a different shape with a mark and a word (circle and tick: normal; triangle and bang: a little different; diamond and bang: clearly different; open ring: not felt). The same shapes mark the trend chart, and the two threshold lines differ by dash pattern as well as colour. (WCAG 1.4.1, Android accessibility guidance.)
 - **Large, bilingual, one thumb.** 56 dp touch targets, a 64 dp primary action pinned to the bottom, 18 sp body text with about 1.5x line height for Devanagari, and an always-visible English / Hindi switch. The Hindi text is still unreviewed by a native speaker.
 - **Guided capture.** A drawn placement picture, a countdown ring, then a progress ring with live vibration and sound meters and a gentle hint if no vibration is felt. A rejected check says which channel failed and why, and nothing is saved.
 - **Honest results.** The answer comes first in plain words, then what changed per frequency band with a direction arrow and dB. A flagged check asks for a repeat before anyone acts, and every result states that Kaan can raise false alarms and miss real problems.
