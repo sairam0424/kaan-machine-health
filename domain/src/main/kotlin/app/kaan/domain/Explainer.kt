@@ -207,8 +207,8 @@ object Explainer {
             "This phone's motion sensor or microphone is too slow for Kaan, so it cannot check machines. Trying again will not help.",
             "इस फ़ोन का कंपन सेंसर या माइक्रोफ़ोन Kaan के लिए बहुत धीमा है, इसलिए यह मशीनें नहीं जाँच सकता। दोबारा कोशिश से कुछ नहीं बदलेगा।")
         ProblemCode.MICROPHONE_BLOCKED -> t(lang,
-            "The microphone gave no sound at all. It may be switched off in the phone's quick settings or privacy settings, in use by a call or another app, or its permission may be off. Fix that and try again.",
-            "माइक्रोफ़ोन से बिल्कुल आवाज़ नहीं आई। वह फ़ोन की क्विक सेटिंग या प्राइवेसी सेटिंग में बंद हो सकता है, किसी कॉल या दूसरे ऐप में इस्तेमाल हो रहा हो सकता है, या उसकी अनुमति बंद हो सकती है। इसे ठीक करके फिर कोशिश करें।")
+            "No sound from the microphone. Check it is on, not in use by a call, and that Kaan has microphone permission. Then try again.",
+            "माइक्रोफ़ोन से आवाज़ नहीं आई। देखें कि वह चालू है, किसी कॉल में इस्तेमाल नहीं हो रहा, और Kaan को माइक्रोफ़ोन की अनुमति है। फिर कोशिश करें।")
         ProblemCode.BASELINE_SETTINGS_CHANGED -> t(lang,
             "The microphone or sensor settings are not the same as when this machine was set up (for example the app was updated, or the phone used another microphone). Try again once; if it keeps happening, use \"Learn normal again\".",
             "माइक्रोफ़ोन या सेंसर की सेटिंग वैसी नहीं है जैसी इस मशीन को जोड़ते समय थी (जैसे ऐप अपडेट हुआ, या फ़ोन ने दूसरा माइक्रोफ़ोन इस्तेमाल किया)। एक बार फिर कोशिश करें; बार-बार हो तो \"सामान्य स्थिति फिर से सिखाएँ\" चुनें।")
