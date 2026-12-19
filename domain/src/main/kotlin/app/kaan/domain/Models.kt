@@ -92,6 +92,8 @@ data class Machine(
     val checks: List<CheckRecord> = emptyList(),
     /** Version of the stored layout, so a later app version can migrate older files instead of failing to read them. */
     val schemaVersion: Int = SCHEMA_VERSION,
+    /** True for the built-in example machine: its history is illustrative, not a recording. */
+    val isSample: Boolean = false,
 ) {
     /** Forget the learned normal (history is kept) so the machine can be taught again, for example after a repair. */
     fun withoutBaseline(): Machine = copy(vibration = null, sound = null)

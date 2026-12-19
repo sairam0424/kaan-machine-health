@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window behind Compose: it shows for a moment at launch, so it matches the app background (no white flash). -->
+    <style name="Theme.Kaan" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFF6F9F8</item>
+    </style>
+</resources>

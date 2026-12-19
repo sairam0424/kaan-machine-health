@@ -51,7 +51,8 @@ class JsonFileMachineRepository(private val dir: File) : MachineRepository {
         val target = fileFor(machine.id)
         // A temp file of its own per save, so two overlapping saves of one machine cannot share it,
         // and the bytes reach the disk before the rename makes them the machine's file.
-        val temp = File.createTempFile("${machine.id}-", ".json.tmp", dir)
+        // createTempFile needs a prefix of at least three characters; a machine id may be a single one.
+        val temp = File.createTempFile("machine-${machine.id}-", ".json.tmp", dir)
         try {
             FileOutputStream(temp).use { out ->
                 out.write(json.encodeToString(Machine.serializer(), machine).toByteArray(Charsets.UTF_8))

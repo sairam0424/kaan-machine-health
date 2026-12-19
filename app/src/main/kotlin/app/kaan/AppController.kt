@@ -10,6 +10,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.kaan.capture.CaptureExporter
@@ -30,6 +31,7 @@ import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
 import app.kaan.domain.PersistResult
 import app.kaan.domain.Problem
+import app.kaan.domain.SampleMachine
 import app.kaan.domain.ScanLifecycle
 import app.kaan.domain.ScanPhase
 import app.kaan.ui.Ui
@@ -49,7 +51,7 @@ sealed interface Screen {
 
 sealed interface CheckPhase {
     data class GetReady(val secondsLeft: Int) : CheckPhase
-    data class Recording(val elapsedMs: Long, val totalMs: Long) : CheckPhase
+    data class Recording(val elapsedMs: Long, val totalMs: Long, val vibration: Float = 0f, val sound: Float = 0f) : CheckPhase
     data object Analysing : CheckPhase
 }
 
@@ -66,7 +68,13 @@ sealed interface LabUi {
 
     /** Counting down so the phone can be put on the machine before the recording starts. */
     data class GetReady(val secondsLeft: Int) : LabUi
-    data class Recording(val elapsedMs: Long, val totalMs: Long, val samples: Int) : LabUi
+    data class Recording(
+        val elapsedMs: Long,
+        val totalMs: Long,
+        val samples: Int,
+        val vibration: Float = 0f,
+        val sound: Float = 0f,
+    ) : LabUi
 
     /** The recording is complete and is being written to the phone. It can no longer be cancelled. */
     data object Saving : LabUi
@@ -106,6 +114,9 @@ class AppController(private val context: Context) {
     /** True while the "stop this recording?" question is on screen. */
     var cancelPrompt by mutableStateOf(false); private set
 
+    /** False until the user has seen the welcome pages once. */
+    var onboarded by mutableStateOf(prefs.getBoolean(KEY_ONBOARDED, false)); private set
+
     /** A message the user must see (for example a failed save), shown until dismissed. */
     var notice by mutableStateOf<String?>(null); private set
 
@@ -129,6 +140,41 @@ class AppController(private val context: Context) {
 
     fun dismissNotice() {
         notice = null
+    }
+
+    fun finishOnboarding() {
+        onboarded = true
+        prefs.edit().putBoolean(KEY_ONBOARDED, true).apply()
+    }
+
+    fun chooseLanguage(target: Language) {
+        if (language == target) return
+        language = target
+        prefs.edit().putString(KEY_LANGUAGE, language.name).apply()
+    }
+
+    /**
+     * Opens the built-in example machine, for people with no machine at hand. It is rebuilt each time so
+     * its newest check is always "a few hours ago": a sample that aged on the phone would look like a real log.
+     */
+    fun openSample() {
+        val sample = SampleMachine.create(System.currentTimeMillis())
+        guarded("Could not open the sample", "सैंपल नहीं खुल सका") { repository.save(sample) } ?: return
+        replaceMachine(sample)
+        screen = Screen.MachineDetail(sample.id)
+    }
+
+    /** True while the Add machine dialog has been asked for from another screen (for example the sample). */
+    var addMachineRequested by mutableStateOf(false); private set
+
+    /** Goes to the machine list and opens the Add machine dialog there. */
+    fun requestAddMachine() {
+        addMachineRequested = true
+        screen = Screen.MachineList
+    }
+
+    fun addMachineRequestHandled() {
+        addMachineRequested = false
     }
 
     fun toggleLanguage() {
@@ -157,6 +203,8 @@ class AppController(private val context: Context) {
 
     /** Forget the learned normal (the history is kept) so the machine can be taught again. */
     fun resetBaseline(id: String) {
+        // The example machine is fixed example data: resetting it would leave a fake history over a real baseline.
+        if (machine(id)?.isSample == true) return
         guarded("Could not reset this machine", "मशीन रीसेट नहीं हो सकी") {
             val machine = repository.get(id) ?: return@guarded
             val reset = machine.withoutBaseline()
@@ -188,6 +236,16 @@ class AppController(private val context: Context) {
         scan.confirmCancel()
     }
 
+    /**
+     * Counts how often the app came back to the front. Screens watch it to re-read things that can change while the
+     * app is away, such as the microphone permission switched on under Settings.
+     */
+    var resumeCount by mutableIntStateOf(0); private set
+
+    fun onActivityResumed() {
+        resumeCount++
+    }
+
     /** The sensors stop when the app is not visible, so a recording cannot continue in the background. */
     fun onActivityStopped() {
         if (scan.onLeftScreen() != LeftScreenAction.STOP_AND_TELL) return
@@ -204,6 +262,11 @@ class AppController(private val context: Context) {
     /** Counts down, records 30 seconds, analyses on the phone and saves the result. */
     fun startCheck(machineId: String) {
         val machine = machine(machineId) ?: return
+        if (machine.isSample) {
+            tell(Ui.t(language, "This is example data, not a real machine, so it cannot be checked. Add your own machine to record.",
+                "यह उदाहरण का डेटा है, असली मशीन नहीं, इसलिए इसकी जाँच नहीं हो सकती। रिकॉर्ड करने के लिए अपनी मशीन जोड़ें।"))
+            return
+        }
         if (!scan.start()) return
         // A machine whose sound baseline was made with one microphone source must be checked with the same one.
         val requiredSource = machine.sound?.audioSource
@@ -220,7 +283,7 @@ class AppController(private val context: Context) {
                 val raw = ScanSession(context).run(
                     SCAN_MS, isCancelled = { scan.cancelRequested }, requiredAudioSource = requiredSource,
                 ) { p ->
-                    post { screen = Screen.Checking(machineId, CheckPhase.Recording(p.elapsedMs, p.totalMs)) }
+                    post { screen = Screen.Checking(machineId, CheckPhase.Recording(p.elapsedMs, p.totalMs, p.vibrationLevel, p.soundLevel)) }
                 }
                 // From here the recording is complete and will be saved: there is nothing left to cancel.
                 scan.recordingEnded()
@@ -266,7 +329,7 @@ class AppController(private val context: Context) {
                 scan.recordingStarted()
                 post { lab = LabUi.Recording(0, SCAN_MS, 0) }
                 val raw = ScanSession(context).run(SCAN_MS, isCancelled = { scan.cancelRequested }) { p ->
-                    post { lab = LabUi.Recording(p.elapsedMs, p.totalMs, p.imuSamples) }
+                    post { lab = LabUi.Recording(p.elapsedMs, p.totalMs, p.imuSamples, p.vibrationLevel, p.soundLevel) }
                 }
                 scan.recordingEnded()
                 post {
@@ -299,20 +362,23 @@ class AppController(private val context: Context) {
     fun deleteRecordings() {
         if (scan.phase != ScanPhase.IDLE) return
         Thread({
-            val removed = try {
+            val removal = try {
                 CaptureExporter.deleteAll(context)
             } catch (e: Exception) {
                 Log.w(TAG, "could not delete recordings", e)
-                -1
+                null
             }
             val left = CaptureExporter.count(context)
             post {
                 recordingCount = left
-                if (removed >= 0) lab = LabUi.Idle
-                notice = if (removed >= 0) {
-                    Ui.t(language, "Deleted $removed recording(s) from this phone.", "इस फ़ोन से $removed रिकॉर्डिंग हटाई गईं।")
-                } else {
-                    Ui.t(language, "Some recordings could not be deleted.", "कुछ रिकॉर्डिंग हटाई नहीं जा सकीं।")
+                if (removal != null && removal.failed == 0) lab = LabUi.Idle
+                // "Deleted" is only said for what is really gone: raw microphone recordings can hold speech.
+                notice = when {
+                    removal == null -> Ui.t(language, "Some recordings could not be deleted.", "कुछ रिकॉर्डिंग हटाई नहीं जा सकीं।")
+                    removal.failed > 0 -> Ui.t(language,
+                        "Deleted ${removal.removed} recording(s). ${removal.failed} could not be deleted and are still on this phone.",
+                        "${removal.removed} रिकॉर्डिंग हटाई गईं। ${removal.failed} हटाई नहीं जा सकीं और अब भी इस फ़ोन पर हैं।")
+                    else -> Ui.t(language, "Deleted ${removal.removed} recording(s) from this phone.", "इस फ़ोन से ${removal.removed} रिकॉर्डिंग हटाई गईं।")
                 }
             }
         }, "kaan-cleanup").start()
@@ -389,5 +455,6 @@ class AppController(private val context: Context) {
         const val LAB_PRE_ROLL_SECONDS = 5
         private const val TAG = "Kaan"
         private const val KEY_LANGUAGE = "language"
+        private const val KEY_ONBOARDED = "onboarded"
     }
 }

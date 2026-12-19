@@ -40,6 +40,35 @@ class ImuRecorder(private val sensorManager: SensorManager) : SensorEventListene
 
     val sampleCount: Int get() = synchronized(lock) { count }
 
+    /**
+     * How much the phone is shaking right now, in m/s2 with gravity removed: the spread of the
+     * latest [window] samples (about 0.2 s). Drives the live bar on the recording screen.
+     */
+    fun recentRms(window: Int = 80): Double = synchronized(lock) {
+        val n = minOf(window, count)
+        if (n < 8) return 0.0
+        val from = count - n
+        var sx = 0.0
+        var sy = 0.0
+        var sz = 0.0
+        for (i in from until count) {
+            sx += xs[i]
+            sy += ys[i]
+            sz += zs[i]
+        }
+        val mx = sx / n
+        val my = sy / n
+        val mz = sz / n
+        var acc = 0.0
+        for (i in from until count) {
+            val dx = xs[i] - mx
+            val dy = ys[i] - my
+            val dz = zs[i] - mz
+            acc += dx * dx + dy * dy + dz * dz
+        }
+        kotlin.math.sqrt(acc / n)
+    }
+
     fun start(requestedPeriodUs: Int = 2000): Boolean {
         val s = sensor ?: return false
         synchronized(lock) { count = 0 }

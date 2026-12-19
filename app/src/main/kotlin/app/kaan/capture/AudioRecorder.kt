@@ -108,6 +108,21 @@ class AudioRecorder(private val context: Context) {
         return true
     }
 
+    /** The microphone level over the latest [window] samples (about 0.1 s), as a fraction of full scale. */
+    fun recentRms(window: Int = 4_800): Double = synchronized(lock) {
+        val n = minOf(window, count)
+        if (n < 480) return 0.0
+        var sum = 0.0
+        for (i in count - n until count) sum += buffer[i]
+        val mean = sum / n
+        var acc = 0.0
+        for (i in count - n until count) {
+            val d = buffer[i] - mean
+            acc += d * d
+        }
+        kotlin.math.sqrt(acc / n) / 32768.0
+    }
+
     fun stop(): AudioCapture {
         running = false
         thread?.join(2_000)

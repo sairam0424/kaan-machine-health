@@ -1,11 +1,14 @@
 package app.kaan
 
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -20,8 +23,11 @@ import app.kaan.ui.CheckingScreen
 import app.kaan.ui.LabScreen
 import app.kaan.ui.MachineListScreen
 import app.kaan.ui.MachineScreen
-import app.kaan.ui.Ui
+import app.kaan.ui.OnboardingScreen
 import app.kaan.ui.ResultScreen
+import app.kaan.ui.Ui
+import app.kaan.ui.theme.Dimens
+import app.kaan.ui.theme.KaanTheme
 
 class MainActivity : ComponentActivity() {
     private val controller: AppController
@@ -29,15 +35,29 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Draw behind the system bars on every Android version (Android 15 forces it), with bar icons that follow light and dark mode.
+        enableEdgeToEdge()
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+            KaanTheme {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
                         KaanRoot(controller)
                     }
                 }
             }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // This Activity handles dark-mode changes itself (it must not restart mid-recording), so the system-bar
+        // icon colours, chosen once in onCreate, have to be chosen again or they stay dark on a dark screen.
+        enableEdgeToEdge()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        controller.onActivityResumed()
     }
 
     override fun onStop() {
@@ -67,22 +87,34 @@ fun KaanRoot(c: AppController) {
         }
     }
 
-    when (val s = c.screen) {
-        Screen.MachineList -> MachineListScreen(c)
-        is Screen.MachineDetail -> MachineScreen(c, s.id)
-        is Screen.Checking -> CheckingScreen(c, s.id, s.phase)
-        is Screen.Result -> ResultScreen(c, s.id, s.result)
-        Screen.Lab -> LabScreen(c)
+    if (!c.onboarded) {
+        OnboardingScreen(c)
+    } else {
+        when (val s = c.screen) {
+            Screen.MachineList -> MachineListScreen(c)
+            is Screen.MachineDetail -> MachineScreen(c, s.id)
+            is Screen.Checking -> CheckingScreen(c, s.id, s.phase)
+            is Screen.Result -> ResultScreen(c, s.id, s.result)
+            Screen.Lab -> LabScreen(c)
+        }
     }
 
     if (c.cancelPrompt) {
         val lang = c.language
         AlertDialog(
             onDismissRequest = c::keepRecording,
-            title = { Text(Ui.t(lang, "Stop this recording?", "यह रिकॉर्डिंग रोकें?")) },
-            text = { Text(Ui.t(lang, "Nothing will be saved.", "कुछ भी सहेजा नहीं जाएगा।")) },
-            confirmButton = { TextButton(onClick = c::cancelScan) { Text(Ui.t(lang, "Stop", "रोकें")) } },
-            dismissButton = { TextButton(onClick = c::keepRecording) { Text(Ui.t(lang, "Keep recording", "रिकॉर्डिंग जारी रखें")) } },
+            title = { Text(Ui.t(lang, "Stop this recording?", "यह रिकॉर्डिंग रोकें?"), style = MaterialTheme.typography.headlineSmall) },
+            text = { Text(Ui.t(lang, "Nothing will be saved.", "कुछ भी सहेजा नहीं जाएगा।"), style = MaterialTheme.typography.bodyLarge) },
+            confirmButton = {
+                TextButton(onClick = c::cancelScan, modifier = Modifier.heightIn(min = Dimens.touch)) {
+                    Text(Ui.t(lang, "Stop", "रोकें"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = c::keepRecording, modifier = Modifier.heightIn(min = Dimens.touch)) {
+                    Text(Ui.t(lang, "Keep recording", "रिकॉर्डिंग जारी रखें"), style = MaterialTheme.typography.labelLarge)
+                }
+            },
         )
     }
 
@@ -90,8 +122,12 @@ fun KaanRoot(c: AppController) {
     c.notice?.let { message ->
         AlertDialog(
             onDismissRequest = c::dismissNotice,
-            text = { Text(message) },
-            confirmButton = { TextButton(onClick = c::dismissNotice) { Text("OK") } },
+            text = { Text(message, style = MaterialTheme.typography.bodyLarge) },
+            confirmButton = {
+                TextButton(onClick = c::dismissNotice, modifier = Modifier.heightIn(min = Dimens.touch)) {
+                    Text("OK", style = MaterialTheme.typography.labelLarge)
+                }
+            },
         )
     }
 }

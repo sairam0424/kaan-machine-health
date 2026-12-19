@@ -146,7 +146,8 @@ object CheckEngine {
         return CheckOutcome.BaselineAdded(updated, updated.baselineChecks, BASELINE_CHECKS)
     }
 
-    private fun score(
+    /** Compares one check's band levels with the machine's baseline and returns the machine with the new record. Internal so the example machine uses exactly this scorer. */
+    internal fun score(
         machine: Machine,
         vib: ChannelResult,
         snd: ChannelResult,
@@ -187,9 +188,12 @@ object CheckEngine {
 
     /** Rebuilds the exact analysis settings a machine's baseline was recorded with. */
     private fun vibrationPipeline(machine: Machine, input: RecordingInput): VibrationPipeline {
+        // Teaching a normal needs a signal clearly above the sensor's noise; scoring a later check does not,
+        // so that a machine that was switched off is recorded as such instead of being rejected.
+        val gate = if (machine.baselineComplete) VibrationPipeline.DEFAULT_THRESHOLDS else VibrationPipeline.BASELINE_THRESHOLDS
         val stored = machine.vibration
-            ?: return VibrationPipeline.forNativeRate(Resampler.medianRateHz(input.tSeconds))
-        return VibrationPipeline(stored.fs, stored.plan(), stored.segmentLength).also {
+            ?: return VibrationPipeline.forNativeRate(Resampler.medianRateHz(input.tSeconds), gate)
+        return VibrationPipeline(stored.fs, stored.plan(), stored.segmentLength, thresholds = gate).also {
             if (it.analysisKey != stored.analysisKey) {
                 throw SettingsMismatch(Channel.VIBRATION, "stored vibration settings ${stored.analysisKey} do not match ${it.analysisKey}")
             }

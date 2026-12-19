@@ -76,8 +76,10 @@ object Cli {
             val rate = Resampler.medianRateHz(input.tSeconds)
             out.appendLine(fmt("accelerometer: %d samples, delivered rate %.1f Hz (requested %d us, sensor minimum %d us)",
                 data.tNs.size, rate, data.meta.imuRequestedPeriodUs, data.meta.imuSensorMinDelayUs))
-            out.appendLine(channelLine("vibration", "m/s2") {
-                VibrationPipeline.forNativeRate(rate).process(input.tSeconds, input.x, input.y, input.z)
+            // Judged with the gate a baseline check must pass: that is what decides whether a recording can teach a normal.
+            out.appendLine(channelLine("vibration", "m/s2", learningGate = true) {
+                VibrationPipeline.forNativeRate(rate, VibrationPipeline.BASELINE_THRESHOLDS)
+                    .process(input.tSeconds, input.x, input.y, input.z)
             })
             out.appendLine(fmt("microphone: %s at %d Hz, %d samples", data.meta.audioSource, data.meta.audioSampleRateHz, data.pcm.size))
             out.appendLine(channelLine("sound", "FS") {
@@ -141,7 +143,7 @@ object Cli {
         }
         val inputs = dirs.map { CaptureFiles.toRecordingInput(CaptureFiles.read(File(it))) }
         val rate = Resampler.medianRateHz(inputs.first().tSeconds)
-        val vibPipeline = VibrationPipeline.forNativeRate(rate)
+        val vibPipeline = VibrationPipeline.forNativeRate(rate, VibrationPipeline.BASELINE_THRESHOLDS)
         val audioPipeline = AudioPipeline.forSampleRate(inputs.first().audioRateHz)
         val vibAll = inputs.map { vibPipeline.process(it.tSeconds, it.x, it.y, it.z) }
         val sndAll = inputs.map { audioPipeline.process(it.pcm) }
@@ -176,11 +178,13 @@ object Cli {
         return 0
     }
 
-    private fun channelLine(name: String, unit: String, block: () -> ChannelResult): String = try {
+    private fun channelLine(name: String, unit: String, learningGate: Boolean = false, block: () -> ChannelResult): String = try {
         val r = block()
         val quality = if (r.quality.ok) "OK" else r.quality.issues.joinToString(", ")
-        fmt("%s: strongest frequency %.1f Hz, RMS %.4f %s, quality: %s (%.0f s analysed)",
+        val base = fmt("%s: strongest frequency %.1f Hz, RMS %.4f %s, quality: %s (%.0f s analysed)",
             name, r.profile.peakHz, r.profile.totalRms, unit, quality, r.analysedSeconds)
+        // The RMS above is the 3 to 160 Hz band total; the gate judges a slightly different number, so say which one.
+        if (learningGate) base + fmt("; gate RMS %.4f %s, a baseline check needs at least %.3f", r.rms, unit, VibrationPipeline.BASELINE_THRESHOLDS.minRms) else base
     } catch (e: InvalidRecordingException) {
         "$name: not analysed (${e.reason}): ${e.message}"
     } catch (e: IllegalArgumentException) {

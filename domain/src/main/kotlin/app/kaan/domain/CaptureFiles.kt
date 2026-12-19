@@ -57,6 +57,32 @@ object CaptureFiles {
         ignoreUnknownKeys = true
     }
 
+    /** The longest label kept in a folder name, so a long typed label cannot make the save fail after a finished recording. */
+    const val MAX_LABEL_CHARS = 40
+
+    /** The folder name for a recording: the time stamp, then the label reduced to letters, digits, '_' and '-'. */
+    fun folderName(stamp: String, label: String): String {
+        val safeLabel = label.trim().ifEmpty { "capture" }.replace(Regex("[^A-Za-z0-9_-]+"), "_").take(MAX_LABEL_CHARS)
+        return "${stamp}_$safeLabel"
+    }
+
+    /** What deleting recording folders really did: how many are gone and how many are still on the phone. */
+    data class Removal(val removed: Int, val failed: Int)
+
+    /**
+     * Deletes the folders and counts the result honestly. File.deleteRecursively returns false, and
+     * never throws, when something could not be removed, so "N deleted" must not be taken from the
+     * number of folders that were found.
+     */
+    fun deleteFolders(folders: List<File>): Removal {
+        var removed = 0
+        var failed = 0
+        for (folder in folders) {
+            if (folder.deleteRecursively() || !folder.exists()) removed++ else failed++
+        }
+        return Removal(removed, failed)
+    }
+
     fun write(dir: File, data: CaptureData) {
         dir.mkdirs()
         File(dir, IMU_FILE).bufferedWriter().use { w ->
