@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import app.kaan.ui.AboutScreen
 import app.kaan.ui.CheckingScreen
 import app.kaan.ui.LabScreen
 import app.kaan.ui.MachineListScreen
@@ -26,6 +27,7 @@ import app.kaan.ui.MachineScreen
 import app.kaan.ui.OnboardingScreen
 import app.kaan.ui.ResultScreen
 import app.kaan.ui.Ui
+import app.kaan.ui.asHeading
 import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.KaanTheme
 
@@ -83,6 +85,7 @@ fun KaanRoot(c: AppController) {
             is Screen.MachineDetail -> c.open(Screen.MachineList)
             is Screen.Result -> c.open(Screen.MachineDetail(s.id))
             Screen.Lab -> if (c.labBusy) c.requestCancel() else c.open(Screen.MachineList)
+            Screen.About -> c.closeAbout()
             Screen.MachineList -> Unit
         }
     }
@@ -96,6 +99,7 @@ fun KaanRoot(c: AppController) {
             is Screen.Checking -> CheckingScreen(c, s.id, s.phase)
             is Screen.Result -> ResultScreen(c, s.id, s.result)
             Screen.Lab -> LabScreen(c)
+            Screen.About -> AboutScreen(c)
         }
     }
 
@@ -103,7 +107,13 @@ fun KaanRoot(c: AppController) {
         val lang = c.language
         AlertDialog(
             onDismissRequest = c::keepRecording,
-            title = { Text(Ui.t(lang, "Stop this recording?", "यह रिकॉर्डिंग रोकें?"), style = MaterialTheme.typography.headlineSmall) },
+            title = {
+                Text(
+                    Ui.t(lang, "Stop this recording?", "यह रिकॉर्डिंग रोकें?"),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.asHeading(),
+                )
+            },
             text = { Text(Ui.t(lang, "Nothing will be saved.", "कुछ भी सहेजा नहीं जाएगा।"), style = MaterialTheme.typography.bodyLarge) },
             confirmButton = {
                 TextButton(onClick = c::cancelScan, modifier = Modifier.heightIn(min = Dimens.touch)) {

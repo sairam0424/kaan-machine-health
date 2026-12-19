@@ -38,16 +38,16 @@ Small machines run India's livelihoods: borewell pumps, flour and rice mills, wo
 |---|---|
 | Signal core in pure Kotlin: FFT, Welch spectra, band powers, anti-aliasing, quality gate | Nameplate scan with the camera |
 | Per-machine baseline, drift scoring, baseline consistency check | On-device LLM wording (today the text is fixed English and Hindi templates) |
-| Android app (Kotlin, Jetpack Compose): onboarding, a sample machine, guided 30-second check with live signal meters, result with what changed, history and trend chart, share, English / Hindi, light and dark | Placement guidance and per-placement baselines (today: one baseline per machine, "use the same spot") |
+| Android app (Kotlin, Jetpack Compose): onboarding, a sample machine, guided 30-second check with live signal meters, result with what changed, history and trend chart, share, an About and limits screen, English / Hindi, light and dark | Placement guidance and per-placement baselines (today: one baseline per machine, "use the same spot") |
 | Lab screen to record raw field data, and a laptop tool that analyses it with the same code | PDF export |
-| 176 automated tests; runs on an emulator and on a real phone | Calibration and validation on real machines (due before the final) |
+| 182 automated tests; runs on an emulator and on a real phone | Calibration and validation on real machines (due before the final) |
 
 Known limits, stated plainly:
 
 - **The decision thresholds are initial values, not calibrated.** Independent review simulations suggest a healthy machine may show "a little different" fairly often if hand placement varies by about 3 dB. Calibrating them on real recordings is the next step; the laptop tool has a `scatter` command for exactly that.
 - **Nothing has been recorded on a real running machine yet.** The emulator has no real vibration or sound, so a successful check is covered by tests only. On a real phone (Realme 3 Pro, Android 11) we measured that the accelerometer delivers about 400 Hz, the 48 kHz microphone works, and an idle phone on a table shows a vibration floor of about 0.04 m/s². The vibration quality gate now uses that floor: while Kaan learns a machine's normal, a recording within 1.5x of it is refused ("no machine signal"), so a stopped machine cannot become "normal"; and a still phone is no longer told it "moved too much", because steadiness is not judged on sensor noise. The 0.04 and the 1.5 come from one phone at one sensor rate, and the 1.5 is a judgement, not a calibrated value; none of this says anything yet about a running machine.
 - **The signal floor will differ on other phones.** A sensor roughly 1.6x noisier than the Realme's would let a stopped machine pass the learning gate, and a very quiet but running machine (a small fan) can be refused as "no machine signal". The planned fix is a one-time idle calibration on each phone, not built yet. Scoring a later check keeps the lower gate on purpose, so a machine that was switched off is recorded; on a real phone that usually shows as "clearly different, lower than normal" rather than "no signal", because a stopped phone still has its own noise.
-- **The automated tests cover the signal and decision code, not the screens.** The 176 tests are JVM tests of the signal core, the decision logic, the wording and the laptop tool. The Compose screens, the permission flow, Back-button behaviour, screen-reader announcements and the live "very little vibration" hint on a phone are checked by hand on a device and an emulator, not by an automated UI test; the live hint's timing and the sample-machine guard in the app controller have no automated test. All test recordings are synthetic or phone-noise; none is a real running machine.
+- **The automated tests cover the signal and decision code, not the screens.** The 182 tests are JVM tests of the signal core, the decision logic, the wording and the laptop tool. The Compose screens, the permission flow, Back-button behaviour, screen-reader announcements and the live "very little vibration" hint on a phone are checked by hand on a device and an emulator, not by an automated UI test; the live hint's timing and the sample-machine guard in the app controller have no automated test. All test recordings are synthetic or phone-noise; none is a real running machine.
 - **The Hindi text has not been read by a native speaker.**
 - **A change can have many causes** (a different press, a neighbouring machine, load). Kaan says what changed, not why.
 
@@ -97,7 +97,7 @@ Stack: Kotlin and Jetpack Compose. The signal core, domain logic and laptop tool
 Requires JDK 21 and the Android SDK (platform 37, build-tools 36). Put `sdk.dir=<path>` in `local.properties` or set `ANDROID_HOME`.
 
 ```
-./gradlew :core-dsp:test :domain:test :tools:test   # 176 tests, no phone needed
+./gradlew :core-dsp:test :domain:test :tools:test   # 182 tests, no phone needed
 ./gradlew :app:assembleDebug                         # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :tools:run --args="analyze <capture-folder>"
 ./gradlew :tools:run --args="evaluate --baseline A --baseline B --baseline C <check-folders...>"
@@ -111,11 +111,11 @@ Field recordings come from the app's Lab screen. They are saved under `/sdcard/A
 - Detection results on at least 3 real machines, with false alarms and misses shown.
 - Time to first useful result for a new machine.
 - Battery and heat during a 30-second check and during a 10-check session.
-- Interviews with about 10 technicians or owners about whether a health record changes what they do.
+- Interviews with about 10 technicians or owners about whether a check record changes what they do.
 
 ## 9. Business viability
 
-- **Technician-led distribution:** technicians pay a small monthly fee to run unlimited checks and issue health records to their customers.
+- **Technician-led distribution:** technicians pay a small monthly fee to run unlimited checks and issue check records to their customers.
 - **Extensions:** equipment lenders, insurers, and dealers who want machine-health history.
 - **Why it can stay cheap:** no hardware to ship, no cloud inference cost, nothing to install on the machine.
 - These are hypotheses to test during the prototype week, not results.
@@ -141,7 +141,7 @@ Field recordings come from the app's Lab screen. They are saved under `/sdcard/A
 The interface was designed from five evidence reviews, and each rule below traces to what survived verification there:
 
 - **Status never rests on colour alone.** Every state is a different shape with a mark and a word (circle and tick: normal; triangle and bang: a little different; diamond and bang: clearly different; open ring: no signal). The same shapes mark the trend chart, and the two threshold lines differ by dash pattern as well as colour. (WCAG 1.4.1, Android accessibility guidance.)
-- **Large, bilingual, one thumb.** 56 dp buttons and tiles, a 48 dp language switch, a 64 dp primary action pinned to the bottom, 18 sp main text with about 1.5x line height for Devanagari, and an English / Hindi switch on every screen except the live recording. The Hindi text is still unreviewed by a native speaker.
+- **Large, bilingual, one thumb.** 56 dp buttons and tiles, a 56 dp language switch, a 64 dp primary action pinned to the bottom, 18 sp main text with about 1.5x line height for Devanagari, and an English / Hindi switch on every screen except the live recording. The Hindi text is still unreviewed by a native speaker.
 - **Guided capture.** A drawn placement picture, a countdown ring, then a progress ring with live vibration and sound meters and a gentle hint if no vibration is felt. A rejected check says which channel failed and why, and nothing is saved.
 - **Honest results.** The answer comes first in plain words, then what changed per frequency band with a direction arrow and dB. A flagged check asks for a repeat before anyone acts, and every scored result screen states that Kaan can raise false alarms and miss real problems, and says the "look first" pointers are guesses from the frequency range.
 - **A way in without a machine.** A clearly labelled sample machine (example data, cannot be checked) lets anyone see a full result, the trend and the history. The microphone permission is asked only when the first check is recorded.

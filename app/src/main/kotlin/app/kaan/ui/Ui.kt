@@ -10,6 +10,7 @@ import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
 import app.kaan.domain.SampleMachine
 import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
@@ -45,14 +46,31 @@ object Ui {
     private var cachedLocale: Locale? = null
     private var cachedFormat: DateFormat? = null
 
-    /** The date in the app's own language, not the phone's: a Hindi screen should not show English month names, nor an English one Hindi's. */
+    private val HINDI_LOCALE: Locale = Locale.forLanguageTag("hi-IN")
+    private val ENGLISH_LOCALE: Locale = Locale.ENGLISH
+
+    /** Day first, 24-hour clock: the same shape as the English old-date text in Explainer ("d MMM yyyy, HH:mm"). */
+    private const val ENGLISH_DATE_TIME_PATTERN = "d MMM yyyy, HH:mm"
+
+    /**
+     * The date in the app's own language, never the phone's: a Hindi screen should not show English month
+     * names, and an English screen should not show another script because the phone is set to another language.
+     * English is day first with a 24-hour clock, like the rest of the app; Hindi follows the hi-IN style.
+     */
     fun dateTime(epochMs: Long, lang: Language): String {
-        val locale = Locale.forLanguageTag(if (lang == Language.HI) "hi-IN" else "en-IN")
+        val locale = if (lang == Language.HI) HINDI_LOCALE else ENGLISH_LOCALE
         val format = cachedFormat?.takeIf { cachedLocale == locale }
-            ?: DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).also {
+            ?: newDateTimeFormat(locale).also {
                 cachedLocale = locale
                 cachedFormat = it
             }
         return format.format(Date(epochMs))
     }
+
+    private fun newDateTimeFormat(locale: Locale): DateFormat =
+        if (locale == HINDI_LOCALE) {
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
+        } else {
+            SimpleDateFormat(ENGLISH_DATE_TIME_PATTERN, locale)
+        }
 }
