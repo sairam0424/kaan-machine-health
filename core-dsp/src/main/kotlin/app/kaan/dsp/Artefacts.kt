@@ -24,8 +24,10 @@ object Artefacts {
      * is far from the others (a window 1.5 times its neighbours' level adds about 1% to a 58-window average).
      *
      * The neighbourhood is wide so that a disturbance of up to [halfWindow] windows in a row (a spoken phrase, a re-grip)
-     * cannot become the median itself, and the ends of the series are reflected so the first and last windows see a full
-     * neighbourhood too. A series shorter than [MIN_SERIES] flags nothing.
+     * cannot become the median itself. Near the two ends it is shifted inward, so it stays full and no value is counted
+     * twice (mirroring the edge would count the first windows twice and let a disturbance of about half that length at
+     * the very start or end become its own median). A series shorter than the neighbourhood uses all of its values.
+     * A series shorter than [MIN_SERIES] flags nothing.
      */
     fun hampelFlags(
         series: DoubleArray,
@@ -35,9 +37,10 @@ object Artefacts {
     ): BooleanArray {
         require(halfWindow >= 1) { "halfWindow must be at least 1" }
         if (series.size < MIN_SERIES) return BooleanArray(series.size)
-        val neighbourhood = DoubleArray(2 * halfWindow + 1)
+        val neighbourhood = DoubleArray(minOf(2 * halfWindow + 1, series.size))
         return BooleanArray(series.size) { i ->
-            for (k in neighbourhood.indices) neighbourhood[k] = series[reflect(i - halfWindow + k, series.size)]
+            val start = (i - halfWindow).coerceIn(0, series.size - neighbourhood.size)
+            for (k in neighbourhood.indices) neighbourhood[k] = series[start + k]
             val median = median(neighbourhood)
             val mad = median(DoubleArray(neighbourhood.size) { abs(neighbourhood[it] - median) })
             val limit = max(nSigma * MAD_TO_SIGMA * mad, relativeFloor * abs(median))
@@ -121,16 +124,6 @@ object Artefacts {
     /** At least this many Welch segments, and this share of all of them, must stay clean for the average to be trusted. */
     private const val MIN_CLEAN_SEGMENTS = 3
     private const val MIN_CLEAN_SEGMENT_SHARE = 0.5
-
-    /** Mirrors an index that falls outside 0 until [size] back inside, repeating the edge value first (a, a, b, c ...). */
-    private fun reflect(index: Int, size: Int): Int {
-        var i = index
-        while (i < 0 || i >= size) {
-            if (i < 0) i = -i - 1
-            if (i >= size) i = 2 * size - 1 - i
-        }
-        return i
-    }
 
     private fun median(values: DoubleArray): Double {
         val sorted = values.sortedArray()

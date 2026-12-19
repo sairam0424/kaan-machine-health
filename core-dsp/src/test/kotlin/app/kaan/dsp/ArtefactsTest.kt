@@ -68,6 +68,32 @@ class ArtefactsTest {
     }
 
     @Test
+    fun hampelFlagsALongDisturbanceAtTheVeryStartAndAtTheVeryEnd() {
+        // Eight windows in a row at an end used to become their own median, because the mirrored neighbourhood counted the
+        // first windows twice. The documented reach (up to ten windows in a row) must hold at the ends as well.
+        val s = steady(80, 0.7, 0.03, 7)
+        for (i in 0 until 8) s[i] = 2.2
+        for (i in 72 until 80) s[i] = 2.2
+        val flags = Artefacts.hampelFlags(s)
+        assertEquals((0 until 8).toList() + (72 until 80).toList(), flags.indices.filter { flags[it] })
+    }
+
+    @Test
+    fun hampelFlagsATenWindowDisturbanceAtTheStartButNotAnElevenWindowOne() {
+        val ten = steady(80, 0.7, 0.03, 8).also { s -> for (i in 0 until 10) s[i] = 2.2 }
+        assertEquals((0 until 10).toList(), Artefacts.hampelFlags(ten).let { f -> f.indices.filter { f[it] } })
+        val eleven = steady(80, 0.7, 0.03, 8).also { s -> for (i in 0 until 11) s[i] = 2.2 }
+        assertTrue(Artefacts.hampelFlags(eleven).none { it })
+    }
+
+    @Test
+    fun hampelUsesAllValuesOfASeriesShorterThanItsNeighbourhood() {
+        val s = steady(12, 0.7, 0.01, 9).also { it[0] = 3.0 }
+        val flags = Artefacts.hampelFlags(s)
+        assertEquals(listOf(0), flags.indices.filter { flags[it] })
+    }
+
+    @Test
     fun hampelLimitComesFromTheSpreadWhenTheSeriesIsNaturallyNoisy() {
         // Levels alternate 0.5 / 1.5, so the spread is wide (robust sigma about 1.5 around a median of 1.5).
         // A value of 3.0 would pass a plain "half the median" rule but is ordinary here; only a far larger one is a knock.

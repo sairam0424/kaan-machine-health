@@ -41,4 +41,16 @@ class QualityGateTest {
         assertTrue(QualityIssue.UNSTEADY in q.issues)
         assertFalse(QualityIssue.TOO_QUIET in q.issues)
     }
+
+    @Test
+    fun aRecordingWithMoreThanTheAllowedShareOfDisturbedStretchesIsFlaggedAndOneWithLessIsNot() {
+        val limit = thresholds.maxDisturbedFraction
+        fun issues(disturbedFraction: Double) = QualityGate.assess(
+            30.0, rms = 0.1, windowRms = DoubleArray(5) { 0.1 }, clipFraction = 0.0, thresholds = thresholds,
+            disturbedFraction = disturbedFraction,
+        ).issues
+        assertTrue(QualityIssue.DISTURBED in issues(limit + 0.01), "just over the limit is refused")
+        assertFalse(QualityIssue.DISTURBED in issues(limit), "exactly at the limit still counts")
+        assertFalse(QualityIssue.DISTURBED in issues(0.0), "a clean recording is not blamed")
+    }
 }
