@@ -36,6 +36,7 @@ import app.kaan.domain.ScanPhase
 import app.kaan.ui.Ui
 import java.io.File
 import java.time.ZoneId
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CancellationException
 
@@ -46,10 +47,14 @@ sealed interface Screen {
     data class Checking(val id: String, val phase: CheckPhase) : Screen
     data class Result(val id: String, val result: ResultUi) : Screen
     data object Lab : Screen
+
+    /** What Kaan does, its limits, what it stores and how to delete it. */
+    data object About : Screen
 }
 
 sealed interface CheckPhase {
-    data class GetReady(val secondsLeft: Int) : CheckPhase
+    /** [totalSeconds] is the length of this countdown, so a ring can fill from empty to full whatever it is. */
+    data class GetReady(val secondsLeft: Int, val totalSeconds: Int = AppController.PRE_ROLL_SECONDS) : CheckPhase
     data class Recording(val elapsedMs: Long, val totalMs: Long, val vibration: Float = 0f, val sound: Float = 0f) : CheckPhase
     data object Analysing : CheckPhase
 }
@@ -170,7 +175,7 @@ class AppController(private val context: Context) {
     fun addMachine(name: String, kind: MachineKind): Machine? {
         val machine = Machine(
             id = UUID.randomUUID().toString(),
-            name = name.trim().ifEmpty { "Machine" },
+            name = name.trim().ifEmpty { defaultMachineName(kind) },
             kind = kind,
             createdAtEpochMs = System.currentTimeMillis(),
         )
@@ -242,11 +247,13 @@ class AppController(private val context: Context) {
         if (!scan.start()) return
         // A machine whose sound baseline was made with one microphone source must be checked with the same one.
         val requiredSource = machine.sound?.audioSource
-        screen = Screen.Checking(machineId, CheckPhase.GetReady(PRE_ROLL_SECONDS))
+        // The first checks teach the machine's normal and are done by people still learning the spot: more time to place the phone.
+        val preRoll = if (machine.baselineComplete) PRE_ROLL_SECONDS else PRE_ROLL_BASELINE_SECONDS
+        screen = Screen.Checking(machineId, CheckPhase.GetReady(preRoll, preRoll))
         Thread({
             try {
-                for (left in PRE_ROLL_SECONDS downTo 1) {
-                    post { screen = Screen.Checking(machineId, CheckPhase.GetReady(left)) }
+                for (left in preRoll downTo 1) {
+                    post { screen = Screen.Checking(machineId, CheckPhase.GetReady(left, preRoll)) }
                     Thread.sleep(1000)
                     if (scan.cancelRequested) throw CancellationException()
                 }
@@ -277,7 +284,7 @@ class AppController(private val context: Context) {
                 post { screen = Screen.MachineDetail(machineId) }
             } catch (e: Exception) {
                 Log.w(TAG, "check failed", e)
-                post { screen = Screen.Result(machineId, ResultUi.Failed(e.message ?: e.javaClass.simpleName)) }
+                post { screen = Screen.Result(machineId, ResultUi.Failed(checkFailedMessage())) }
             } finally {
                 scan.finish()
                 post { cancelPrompt = false }
@@ -322,7 +329,7 @@ class AppController(private val context: Context) {
                 post { lab = LabUi.Idle }
             } catch (e: Exception) {
                 Log.w(TAG, "lab recording failed", e)
-                post { lab = LabUi.Failed(e.message ?: e.javaClass.simpleName) }
+                post { lab = LabUi.Failed(labFailedMessage()) }
             } finally {
                 scan.finish()
                 post { cancelPrompt = false }
@@ -345,7 +352,7 @@ class AppController(private val context: Context) {
                 recordingCount = left
                 if (removed >= 0) lab = LabUi.Idle
                 notice = if (removed >= 0) {
-                    Ui.t(language, "Deleted $removed recording(s) from this phone.", "इस फ़ोन से $removed रिकॉर्डिंग हटाई गईं।")
+                    deletedRecordingsMessage(removed)
                 } else {
                     Ui.t(language, "Some recordings could not be deleted.", "कुछ रिकॉर्डिंग हटाई नहीं जा सकीं।")
                 }
@@ -378,8 +385,41 @@ class AppController(private val context: Context) {
         is PersistResult.BaselineSaved -> ResultUi.BaselineSaved(have, need)
         is PersistResult.Scored -> ResultUi.Scored(record)
         is PersistResult.Rejected -> ResultUi.Rejected(problems)
-        is PersistResult.SaveFailed ->
-            ResultUi.Failed("Could not save the result (is the phone storage full?) $reason")
+        is PersistResult.SaveFailed -> {
+            Log.w(TAG, "could not save the check result: $reason")
+            ResultUi.Failed(
+                Ui.t(
+                    language,
+                    "Could not save the result. The phone storage may be full. Please try again.",
+                    "नतीजा सहेजा नहीं जा सका। हो सकता है फ़ोन की जगह भर गई हो। फिर से कोशिश करें।",
+                ),
+            )
+        }
+    }
+
+    /** Plain sentences for a failure: the technical reason is logged, never shown to the user. */
+    private fun checkFailedMessage(): String = Ui.t(
+        language,
+        "Something went wrong while checking. Nothing was saved. Please try again.",
+        "जाँच के दौरान कुछ गड़बड़ हो गई। कुछ भी सहेजा नहीं गया। फिर से कोशिश करें।",
+    )
+
+    private fun labFailedMessage(): String = Ui.t(
+        language,
+        "Something went wrong while recording. Please try again.",
+        "रिकॉर्डिंग के दौरान कुछ गड़बड़ हो गई। फिर से कोशिश करें।",
+    )
+
+    private fun deletedRecordingsMessage(count: Int): String = when (count) {
+        1 -> Ui.t(language, "Deleted 1 recording from this phone.", "इस फ़ोन से 1 रिकॉर्डिंग हटाई गई।")
+        else -> Ui.t(language, "Deleted $count recordings from this phone.", "इस फ़ोन से $count रिकॉर्डिंग हटाई गईं।")
+    }
+
+    /** The name for a machine added without one: "Pump", then "Pump 2", "Pump 3" for more of the same kind. */
+    private fun defaultMachineName(kind: MachineKind): String {
+        val sameKind = machines.count { it.kind == kind && !it.isSample }
+        val base = Ui.kindName(kind, language)
+        return if (sameKind == 0) base else "$base ${sameKind + 1}"
     }
 
     /** Puts [machine] into the list (new or updated) without re-reading every file. */
@@ -392,15 +432,20 @@ class AppController(private val context: Context) {
     private fun <T> guarded(en: String, hi: String, block: () -> T): T? = try {
         block()
     } catch (e: Exception) {
+        // The technical reason stays in the log; the user gets one short sentence in their own language.
         Log.w(TAG, en, e)
-        val reason = e.message ?: e.javaClass.simpleName
-        notice = Ui.t(language, "$en ($reason).", "$hi ($reason)।")
+        notice = Ui.t(language, "$en. Please try again.", "$hi। फिर से कोशिश करें।")
         null
     }
 
-    private fun readLanguage(): Language =
-        runCatching { Language.valueOf(prefs.getString(KEY_LANGUAGE, null) ?: Language.EN.name) }
-            .getOrDefault(Language.EN)
+    /** The saved choice; before the user has chosen, the phone's own language when it is Hindi. */
+    private fun readLanguage(): Language {
+        val saved = prefs.getString(KEY_LANGUAGE, null) ?: return phoneLanguage()
+        return runCatching { Language.valueOf(saved) }.getOrDefault(phoneLanguage())
+    }
+
+    private fun phoneLanguage(): Language =
+        if (Locale.getDefault().language == HINDI_CODE) Language.HI else Language.EN
 
     private fun post(block: () -> Unit) {
         main.post(block)
@@ -420,10 +465,14 @@ class AppController(private val context: Context) {
         const val SCAN_MS = 30_000L
         const val PRE_ROLL_SECONDS = 3
 
+        /** Used while a machine is still learning its normal (its first checks): people are still finding the right spot. */
+        const val PRE_ROLL_BASELINE_SECONDS = 5
+
         /** Longer than a check's: in the field the phone must be carried to and set on the machine. */
         const val LAB_PRE_ROLL_SECONDS = 5
         private const val TAG = "Kaan"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_ONBOARDED = "onboarded"
+        private const val HINDI_CODE = "hi"
     }
 }

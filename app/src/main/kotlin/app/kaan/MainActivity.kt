@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import app.kaan.ui.AboutScreen
 import app.kaan.ui.CheckingScreen
 import app.kaan.ui.LabScreen
 import app.kaan.ui.MachineListScreen
@@ -70,6 +71,7 @@ fun KaanRoot(c: AppController) {
             is Screen.MachineDetail -> c.open(Screen.MachineList)
             is Screen.Result -> c.open(Screen.MachineDetail(s.id))
             Screen.Lab -> if (c.labBusy) c.requestCancel() else c.open(Screen.MachineList)
+            Screen.About -> c.open(Screen.MachineList)
             Screen.MachineList -> Unit
         }
     }
@@ -83,6 +85,7 @@ fun KaanRoot(c: AppController) {
             is Screen.Checking -> CheckingScreen(c, s.id, s.phase)
             is Screen.Result -> ResultScreen(c, s.id, s.result)
             Screen.Lab -> LabScreen(c)
+            Screen.About -> AboutScreen(c)
         }
     }
 
