@@ -1,5 +1,6 @@
 package app.kaan.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -27,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -35,12 +38,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.lerp as lerpColor
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
@@ -51,8 +63,11 @@ import androidx.compose.ui.unit.dp
 import app.kaan.domain.Language
 import app.kaan.ui.Ui
 import app.kaan.ui.asHeading
+import app.kaan.ui.motion.Motion
+import app.kaan.ui.motion.motionSpec
 import app.kaan.ui.paneTitled
 import app.kaan.ui.theme.Dimens
+import kotlin.math.abs
 
 /**
  * At this text scale or above the language switch moves to its own row so the title gets the full width.
@@ -248,42 +263,88 @@ private val LANGUAGE_OPTIONS = listOf(
     LanguageOption(Language.HI, "हिन्दी", "हिन्दी Hindi"),
 )
 
-/** English and Hindi side by side, both always visible, so nobody has to find a hidden setting. */
+/**
+ * English and Hindi side by side, both always visible, so nobody has to find a hidden setting. The selected pill
+ * is drawn once behind both halves and slides to the other half when the language changes.
+ */
 @Composable
 fun LanguageToggle(lang: Language, onToggle: () -> Unit) {
     val groupName = Ui.t(lang, "Language", "भाषा")
+    val selectedIndex = LANGUAGE_OPTIONS.indexOfFirst { it.value == lang }.coerceAtLeast(0)
+    // 0f with the first half selected, 1f with the second. Read only while drawing, so the slide recomposes nothing.
+    val slide = animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = motionSpec(Motion.ENTER_MS, Motion.Settle),
+        label = "languagePill",
+    )
+    var halves by remember { mutableStateOf(List(LANGUAGE_OPTIONS.size) { Rect.Zero }) }
+    val pillColor = MaterialTheme.colorScheme.primary
     Row(
         modifier = Modifier
             .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
             .padding(2.dp)
             .selectableGroup()
-            .semantics { contentDescription = groupName },
+            .semantics { contentDescription = groupName }
+            .drawBehind { drawLanguagePill(halves, slide.value, pillColor) },
     ) {
-        for (option in LANGUAGE_OPTIONS) {
-            LanguageHalf(option = option, selected = lang == option.value, onSelect = onToggle)
+        LANGUAGE_OPTIONS.forEachIndexed { index, option ->
+            LanguageHalf(
+                option = option,
+                index = index,
+                selected = index == selectedIndex,
+                slide = slide,
+                onMeasured = { bounds ->
+                    if (halves[index] != bounds) halves = halves.mapIndexed { i, old -> if (i == index) bounds else old }
+                },
+                onSelect = onToggle,
+            )
         }
     }
 }
 
+/** Draws the pill between the two measured halves; [position] is 0f on the first half and 1f on the second. */
+private fun DrawScope.drawLanguagePill(halves: List<Rect>, position: Float, color: Color) {
+    val from = position.toInt().coerceIn(0, halves.lastIndex)
+    val to = (from + 1).coerceAtMost(halves.lastIndex)
+    val pill = lerp(halves[from], halves[to], (position - from).coerceIn(0f, 1f))
+    if (pill.isEmpty) return
+    drawRoundRect(color, topLeft = pill.topLeft, size = pill.size, cornerRadius = CornerRadius(pill.height / 2f))
+}
 
+/** How much of the pill is behind the half at [index]: 1f when it sits there, 0f one half away. */
+private fun pillCoverage(position: Float, index: Int): Float = 1f - abs(position - index).coerceAtMost(1f)
+
+/**
+ * One half of the switch. Its label colour follows the pill (read while drawing), so the white-on-teal label of
+ * the newly chosen half is never shown on the bare background while the pill is still on its way.
+ */
 @Composable
-private fun LanguageHalf(option: LanguageOption, selected: Boolean, onSelect: () -> Unit) {
+private fun LanguageHalf(
+    option: LanguageOption,
+    index: Int,
+    selected: Boolean,
+    slide: State<Float>,
+    onMeasured: (Rect) -> Unit,
+    onSelect: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
+    val restingText = colors.onSurface
+    val selectedText = colors.onPrimary
     Box(
         modifier = Modifier
+            .onGloballyPositioned { onMeasured(it.boundsInParent()) }
             .heightIn(min = Dimens.touch)
             .widthIn(min = Dimens.touch)
             .clip(CircleShape)
-            .background(if (selected) colors.primary else Color.Transparent)
             .selectable(selected = selected, role = Role.RadioButton, onClick = { if (!selected) onSelect() })
             .semantics { contentDescription = option.spokenName }
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            option.label,
+        BasicText(
+            text = option.label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.onPrimary else colors.onSurface,
+            color = ColorProducer { lerpColor(restingText, selectedText, pillCoverage(slide.value, index)) },
         )
     }
 }

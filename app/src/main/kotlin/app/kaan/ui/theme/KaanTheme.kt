@@ -127,20 +127,28 @@ private val LocalKaanColors = staticCompositionLocalOf { LightKaanColors }
 private val DevanagariLineHeight = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 
 /**
+ * OpenType tabular figures: every digit gets the same width, so a counter, timer or percentage that changes does
+ * not shift the text around it. A font without the feature, and every non-digit, ignores it.
+ */
+private const val TABULAR_FIGURES = "tnum"
+
+/**
  * Type scale sized for hands-busy, sunlit use. Every headline, title and label line height is at least
- * 1.5x its font size because Devanagari headroom and conjuncts need it. The display style is digits
- * only (the countdown), so it keeps a tighter line.
+ * 1.5x its font size because Devanagari headroom and conjuncts need it, so none of them is tightened. The
+ * display style is digits only (the countdown), so it keeps a tighter line. The styles that can carry a
+ * changing number (display, headline medium and small, title large and medium, body large and medium)
+ * use tabular figures.
  */
 private val KaanTypography = Typography(
-    displayLarge = TextStyle(fontSize = 88.sp, lineHeight = 96.sp, fontWeight = FontWeight.Bold),
+    displayLarge = TextStyle(fontSize = 88.sp, lineHeight = 96.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = TABULAR_FIGURES),
     headlineLarge = TextStyle(fontSize = 32.sp, lineHeight = 48.sp, fontWeight = FontWeight.Bold, lineHeightStyle = DevanagariLineHeight),
-    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight),
-    headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight),
-    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 33.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight),
-    titleMedium = TextStyle(fontSize = 18.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight),
+    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight, fontFeatureSettings = TABULAR_FIGURES),
+    headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight, fontFeatureSettings = TABULAR_FIGURES),
+    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 33.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight, fontFeatureSettings = TABULAR_FIGURES),
+    titleMedium = TextStyle(fontSize = 18.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight, fontFeatureSettings = TABULAR_FIGURES),
     titleSmall = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight),
-    bodyLarge = TextStyle(fontSize = 18.sp, lineHeight = 28.sp),
-    bodyMedium = TextStyle(fontSize = 16.sp, lineHeight = 25.sp),
+    bodyLarge = TextStyle(fontSize = 18.sp, lineHeight = 28.sp, fontFeatureSettings = TABULAR_FIGURES),
+    bodyMedium = TextStyle(fontSize = 16.sp, lineHeight = 25.sp, fontFeatureSettings = TABULAR_FIGURES),
     bodySmall = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
     labelLarge = TextStyle(fontSize = 18.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold, lineHeightStyle = DevanagariLineHeight),
     labelMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, lineHeightStyle = DevanagariLineHeight),

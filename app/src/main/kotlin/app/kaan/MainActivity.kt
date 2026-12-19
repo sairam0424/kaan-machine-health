@@ -6,6 +6,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -18,7 +28,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import app.kaan.ui.AboutScreen
 import app.kaan.ui.CheckingScreen
 import app.kaan.ui.LabScreen
@@ -28,8 +43,21 @@ import app.kaan.ui.OnboardingScreen
 import app.kaan.ui.ResultScreen
 import app.kaan.ui.Ui
 import app.kaan.ui.asHeading
+import app.kaan.ui.motion.LocalReduceMotion
+import app.kaan.ui.motion.Motion
+import app.kaan.ui.motion.ProvideMotion
 import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.KaanTheme
+import kotlin.reflect.KClass
+
+/** How far a new screen travels along the horizontal axis while it fades in. */
+private val SCREEN_SLIDE_DISTANCE = 24.dp
+
+/** Screens are laid out edge to edge, so nothing may clip the slide; the size never changes anyway. */
+private val SCREEN_SIZE_TRANSFORM = SizeTransform(clip = false)
+
+/** The onboarding pages share one slot: finishing them is a plain crossfade into the app. */
+private val ONBOARDING_KEY = ScreenKey(kind = null, machineId = null)
 
 class MainActivity : ComponentActivity() {
     private val controller: AppController
@@ -41,9 +69,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             KaanTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-                        KaanRoot(controller)
+                ProvideMotion {
+                    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+                            KaanRoot(controller)
+                        }
                     }
                 }
             }
@@ -90,18 +120,7 @@ fun KaanRoot(c: AppController) {
         }
     }
 
-    if (!c.onboarded) {
-        OnboardingScreen(c)
-    } else {
-        when (val s = c.screen) {
-            Screen.MachineList -> MachineListScreen(c)
-            is Screen.MachineDetail -> MachineScreen(c, s.id)
-            is Screen.Checking -> CheckingScreen(c, s.id, s.phase)
-            is Screen.Result -> ResultScreen(c, s.id, s.result)
-            Screen.Lab -> LabScreen(c)
-            Screen.About -> AboutScreen(c)
-        }
-    }
+    ScreenHost(c)
 
     if (c.cancelPrompt) {
         val lang = c.language
@@ -141,3 +160,106 @@ fun KaanRoot(c: AppController) {
         )
     }
 }
+
+/**
+ * Shows the current screen and moves between screens with a short shared-axis transition: going deeper slides the
+ * new screen in from the end, going back from the start, and a change at the same depth is a crossfade.
+ *
+ * The state is the [Screen], or null while onboarding. [screenKey] decides what counts as a different screen:
+ * [AppController] replaces [Screen.Checking] with a new object on every phase change, and that must not replay
+ * the transition.
+ */
+@Composable
+private fun ScreenHost(c: AppController) {
+    val reduceMotion = LocalReduceMotion.current
+    val endwardSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    val towardsEndPx = with(LocalDensity.current) { SCREEN_SLIDE_DISTANCE.roundToPx() } * endwardSign
+    AnimatedContent(
+        targetState = shownScreen(c),
+        modifier = Modifier.fillMaxSize(),
+        transitionSpec = { screenTransition(travelDirection(initialState, targetState), reduceMotion, towardsEndPx) },
+        label = "screen",
+        contentKey = ::screenKey,
+    ) { screen ->
+        // A slot is leaving only if it is on its way out AND is not the screen being shown now (read live, not captured).
+        val isLeaving = transition.targetState == EnterExitState.PostExit && screenKey(screen) != screenKey(shownScreen(c))
+        ScreenSlot(c, screen, isLeaving)
+    }
+}
+
+/** The screen to show: null stands for onboarding. */
+private fun shownScreen(c: AppController): Screen? = if (c.onboarded) c.screen else null
+
+/**
+ * One screen inside the transition. A screen on its way out is cleared from the accessibility tree, so a screen
+ * reader reads only the one arriving; the arriving one is in the tree from its first frame.
+ */
+@Composable
+private fun ScreenSlot(c: AppController, screen: Screen?, isLeaving: Boolean) {
+    val hiddenFromReaders = if (isLeaving) Modifier.clearAndSetSemantics {} else Modifier
+    Box(Modifier.fillMaxSize().then(hiddenFromReaders)) {
+        when (screen) {
+            null -> OnboardingScreen(c)
+            Screen.MachineList -> MachineListScreen(c)
+            is Screen.MachineDetail -> MachineScreen(c, screen.id)
+            is Screen.Checking -> CheckingScreen(c, screen.id, livePhase(c, screen))
+            is Screen.Result -> ResultScreen(c, screen.id, screen.result)
+            Screen.Lab -> LabScreen(c)
+            Screen.About -> AboutScreen(c)
+        }
+    }
+}
+
+/** The phase of the check on screen now; a slot kept for the same check may still hold an older phase object. */
+private fun livePhase(c: AppController, slot: Screen.Checking): CheckPhase =
+    (c.screen as? Screen.Checking)?.takeIf { it.id == slot.id }?.phase ?: slot.phase
+
+/** Which way the user moved through the flow; decides which side the new screen arrives from. */
+private enum class TravelDirection { Forward, Back, Stay }
+
+/** How deep a screen sits in the flow: the list, then a machine (or the lab, or About), then a check, then its result. */
+private fun screenDepth(screen: Screen): Int = when (screen) {
+    Screen.MachineList -> 0
+    is Screen.MachineDetail, Screen.Lab, Screen.About -> 1
+    is Screen.Checking -> 2
+    is Screen.Result -> 3
+}
+
+private fun travelDirection(from: Screen?, to: Screen?): TravelDirection {
+    if (from == null || to == null) return TravelDirection.Stay
+    return when {
+        screenDepth(to) > screenDepth(from) -> TravelDirection.Forward
+        screenDepth(to) < screenDepth(from) -> TravelDirection.Back
+        else -> TravelDirection.Stay
+    }
+}
+
+/** What identifies a screen for animation: its kind and its machine, never its changing state. */
+private data class ScreenKey(val kind: KClass<out Screen>?, val machineId: String?)
+
+private fun screenKey(screen: Screen?): ScreenKey {
+    if (screen == null) return ONBOARDING_KEY
+    val machineId = when (screen) {
+        is Screen.MachineDetail -> screen.id
+        is Screen.Checking -> screen.id
+        is Screen.Result -> screen.id
+        Screen.MachineList, Screen.Lab, Screen.About -> null
+    }
+    return ScreenKey(screen::class, machineId)
+}
+
+/** The arriving screen fades in over [Motion.ENTER_MS] (sliding in from the travel side), the leaving one fades out over [Motion.EXIT_MS]. */
+private fun screenTransition(direction: TravelDirection, reduceMotion: Boolean, towardsEndPx: Int): ContentTransform {
+    if (reduceMotion) return ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = SCREEN_SIZE_TRANSFORM)
+    val appear = fadeIn(animationSpec = tween(Motion.ENTER_MS, easing = Motion.Enter))
+    val enter = when (direction) {
+        TravelDirection.Forward -> slideInFrom(towardsEndPx) + appear
+        TravelDirection.Back -> slideInFrom(-towardsEndPx) + appear
+        TravelDirection.Stay -> appear
+    }
+    val leave = fadeOut(animationSpec = tween(Motion.EXIT_MS, easing = Motion.Exit))
+    return ContentTransform(enter, leave, sizeTransform = SCREEN_SIZE_TRANSFORM)
+}
+
+private fun slideInFrom(offsetPx: Int): EnterTransition =
+    slideInHorizontally(animationSpec = tween(Motion.ENTER_MS, easing = Motion.Enter)) { offsetPx }
