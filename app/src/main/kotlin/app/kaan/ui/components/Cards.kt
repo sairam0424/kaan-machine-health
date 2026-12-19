@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -17,6 +18,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,6 +35,7 @@ import app.kaan.ui.Ui
 import app.kaan.ui.asAnnouncedHeading
 import app.kaan.ui.asHeading
 import app.kaan.ui.mergedRow
+import app.kaan.ui.motion.pressScale
 import app.kaan.ui.theme.StatusGlyph
 import app.kaan.ui.theme.statusPalette
 
@@ -82,6 +85,7 @@ private fun defaultCardBorder(container: Color, isClickable: Boolean): BorderStr
 /**
  * The standard surface: a soft card with an outline-coloured border (3:1 or better against the card and
  * the page), so cards stay visible in sunlight and in dark mode. Pass [border] to replace the default edge.
+ * A tappable card (with [onClick]) shrinks to 97% while it is pressed; a plain card does not move.
  */
 @Composable
 fun KCard(
@@ -97,7 +101,16 @@ fun KCard(
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
     if (onClick != null) {
-        Card(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, colors = colors, border = stroke, content = inner)
+        val interactionSource = remember { MutableInteractionSource() }
+        Card(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth().pressScale(interactionSource),
+            shape = MaterialTheme.shapes.medium,
+            colors = colors,
+            border = stroke,
+            interactionSource = interactionSource,
+            content = inner,
+        )
     } else {
         Card(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, colors = colors, border = stroke, content = inner)
     }
@@ -131,9 +144,15 @@ fun StatusPill(status: CheckStatus, lang: Language, modifier: Modifier = Modifie
 
 /**
  * The answer, first and biggest: a shape, the status word as the largest type on the screen, then (for a
- * change) what it is different from, and when it was checked. The word is never repeated in a sentence. A 2 dp edge
- * in the status colour keeps the card visible in sunlight even on a pale container. The whole card is one announced heading, so a screen reader says the
- * word, the sentence and the detail together, once.
+ * change) what it is different from, and when it was checked. The word is never repeated in a sentence.
+ *
+ * A 2 dp edge in the status colour keeps the card visible in sunlight even on a pale container. The edge was 3 dp
+ * and is now 2 dp; that does not change the contrast reasoning: the colour is the same, so the ratio against the
+ * container and the page is the same, and only the line is thinner.
+ *
+ * The glyph plays its one-time reveal here, the signature moment of the screen; nothing else on the card moves.
+ * The reveal only draws, so the whole card stays one announced heading from the first frame: a screen reader says
+ * the word, the sentence and the detail together, once.
  */
 @Composable
 fun StatusHero(status: CheckStatus, lang: Language, detail: String?, modifier: Modifier = Modifier) {
@@ -160,7 +179,7 @@ private fun HeroWord(status: CheckStatus, lang: Language, textColor: Color, isSt
     val style = MaterialTheme.typography.headlineLarge
     if (isStacked) {
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(HERO_GAP_STACKED)) {
-            StatusGlyph(status, size = HERO_GLYPH_SIZE_STACKED)
+            StatusGlyph(status, size = HERO_GLYPH_SIZE_STACKED, reveal = true)
             Text(word, style = style, color = textColor)
         }
     } else {
@@ -169,7 +188,7 @@ private fun HeroWord(status: CheckStatus, lang: Language, textColor: Color, isSt
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(HERO_GAP),
         ) {
-            StatusGlyph(status, size = HERO_GLYPH_SIZE)
+            StatusGlyph(status, size = HERO_GLYPH_SIZE, reveal = true)
             Text(word, style = style, color = textColor, modifier = Modifier.weight(1f))
         }
     }
