@@ -40,13 +40,14 @@ Small machines run India's livelihoods: borewell pumps, flour and rice mills, wo
 | Per-machine baseline, drift scoring, baseline consistency check | On-device LLM wording (today the text is fixed English and Hindi templates) |
 | Android app (Kotlin, Jetpack Compose): onboarding, a sample machine, guided 30-second check with live signal meters, result with what changed, history and trend chart, share, English / Hindi, light and dark | Placement guidance and per-placement baselines (today: one baseline per machine, "use the same spot") |
 | Lab screen to record raw field data, and a laptop tool that analyses it with the same code | PDF export |
-| 140 automated tests; runs on an emulator and on a real phone | Calibration and validation on real machines (due before the final) |
+| 176 automated tests; runs on an emulator and on a real phone | Calibration and validation on real machines (due before the final) |
 
 Known limits, stated plainly:
 
 - **The decision thresholds are initial values, not calibrated.** Independent review simulations suggest a healthy machine may show "a little different" fairly often if hand placement varies by about 3 dB. Calibrating them on real recordings is the next step; the laptop tool has a `scatter` command for exactly that.
 - **Nothing has been recorded on a real running machine yet.** The emulator has no real vibration or sound, so a successful check is covered by tests only. On a real phone (Realme 3 Pro, Android 11) we measured that the accelerometer delivers about 400 Hz, the 48 kHz microphone works, and an idle phone on a table shows a vibration floor of about 0.04 m/s². The vibration quality gate now uses that floor: while Kaan learns a machine's normal, a recording within 1.5x of it is refused ("no machine signal"), so a stopped machine cannot become "normal"; and a still phone is no longer told it "moved too much", because steadiness is not judged on sensor noise. The 0.04 and the 1.5 come from one phone at one sensor rate, and the 1.5 is a judgement, not a calibrated value; none of this says anything yet about a running machine.
 - **The signal floor will differ on other phones.** A sensor roughly 1.6x noisier than the Realme's would let a stopped machine pass the learning gate, and a very quiet but running machine (a small fan) can be refused as "no machine signal". The planned fix is a one-time idle calibration on each phone, not built yet. Scoring a later check keeps the lower gate on purpose, so a machine that was switched off is recorded; on a real phone that usually shows as "clearly different, lower than normal" rather than "no signal", because a stopped phone still has its own noise.
+- **The automated tests cover the signal and decision code, not the screens.** The 176 tests are JVM tests of the signal core, the decision logic, the wording and the laptop tool. The Compose screens, the permission flow, Back-button behaviour, screen-reader announcements and the live "very little vibration" hint on a phone are checked by hand on a device and an emulator, not by an automated UI test; the live hint's timing and the sample-machine guard in the app controller have no automated test. All test recordings are synthetic or phone-noise; none is a real running machine.
 - **The Hindi text has not been read by a native speaker.**
 - **A change can have many causes** (a different press, a neighbouring machine, load). Kaan says what changed, not why.
 
@@ -54,7 +55,7 @@ Known limits, stated plainly:
 
 | Phone capability | Role |
 |---|---|
-| Accelerometer (highest rate Android allows) | Contact vibration of the machine body |
+| Accelerometer (asks for 500 Hz; the Realme 3 Pro delivered about 400 Hz) | Contact vibration of the machine body |
 | Microphone | Airborne sound of the machine |
 | Haptics | Short buzz when recording starts and ends |
 | Local storage | Per-machine baseline and health history, fully offline |
@@ -96,7 +97,7 @@ Stack: Kotlin and Jetpack Compose. The signal core, domain logic and laptop tool
 Requires JDK 21 and the Android SDK (platform 37, build-tools 36). Put `sdk.dir=<path>` in `local.properties` or set `ANDROID_HOME`.
 
 ```
-./gradlew :core-dsp:test :domain:test :tools:test   # 140 tests, no phone needed
+./gradlew :core-dsp:test :domain:test :tools:test   # 176 tests, no phone needed
 ./gradlew :app:assembleDebug                         # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :tools:run --args="analyze <capture-folder>"
 ./gradlew :tools:run --args="evaluate --baseline A --baseline B --baseline C <check-folders...>"
