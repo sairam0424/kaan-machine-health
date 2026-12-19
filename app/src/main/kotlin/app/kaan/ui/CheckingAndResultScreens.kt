@@ -43,6 +43,7 @@ import app.kaan.domain.Language
 import app.kaan.domain.LevelReading
 import app.kaan.domain.ProblemCode
 import app.kaan.domain.QuietHint
+import app.kaan.ui.components.CappedFontScale
 import app.kaan.ui.components.ChangeBars
 import app.kaan.ui.components.KCard
 import app.kaan.ui.components.LevelMeter
@@ -136,13 +137,16 @@ private fun Recording(phase: CheckPhase.Recording, lang: Language) {
             size = size,
             description = Ui.t(lang, "Recording: $seconds of $totalSeconds seconds", "रिकॉर्डिंग: $totalSeconds में से $seconds सेकंड"),
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$seconds", style = TextStyle(fontSize = ringDigitSize(size), fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
-                Text(
-                    Ui.t(lang, "of $totalSeconds seconds", "$totalSeconds सेकंड में से"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            // The ring has a fixed size, so its text must not grow with the system font (it spills over the ring at 200%).
+            CappedFontScale(1.0f) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$seconds", style = TextStyle(fontSize = ringDigitSize(size), fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        Ui.t(lang, "of $totalSeconds seconds", "$totalSeconds सेकंड में से"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

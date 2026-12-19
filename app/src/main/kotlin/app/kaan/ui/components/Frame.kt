@@ -153,6 +153,17 @@ private fun BackArrow() {
     }
 }
 
+/**
+ * Runs [content] with the system font scale limited to [max]. For text that sits inside something of a fixed size, such
+ * as the number and label inside the progress ring: at 200% they spill over the ring. The same facts are also spoken
+ * (the ring has its own description), and the text around the ring still follows the system size.
+ */
+@Composable
+fun CappedFontScale(max: Float, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(max)), content = content)
+}
+
 /** The switch stops growing at this system font scale: at 200% it would push the screen title out of the bar. */
 private const val MAX_TOGGLE_FONT_SCALE = 1.3f
 
