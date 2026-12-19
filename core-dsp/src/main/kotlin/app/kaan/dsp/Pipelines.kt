@@ -7,6 +7,12 @@ class ChannelResult(
     val profile: SpectralProfile,
     val quality: Quality,
     val analysedSeconds: Double,
+    /**
+     * The RMS the quality gate compared with its minimum: for vibration the magnitude of the three
+     * high-passed axes (m/s2), for sound the centred signal (fraction of full scale). Tools and screens show
+     * this number so a person calibrating reads the value the app judged. Zero when a caller did not supply it.
+     */
+    val rms: Double = 0.0,
 )
 
 /**
@@ -68,14 +74,15 @@ class VibrationPipeline(
         val n = axes[0].size
         val magnitude = DoubleArray(n) { i -> sqrt(axes.sumOf { it[i] * it[i] }) }
         val seconds = n / fs
+        val gateRms = SignalStats.rms(magnitude)
         val quality = QualityGate.assess(
             durationSeconds = seconds,
-            rms = SignalStats.rms(magnitude),
+            rms = gateRms,
             windowRms = SignalStats.windowRms(magnitude, fs.toInt()),
             clipFraction = 0.0,
             thresholds = thresholds,
         )
-        return ChannelResult(SpectralProfile.from(spectrum, plan, analysisKey), quality, seconds)
+        return ChannelResult(SpectralProfile.from(spectrum, plan, analysisKey), quality, seconds, gateRms)
     }
 
     /**
@@ -184,15 +191,16 @@ class AudioPipeline(
         val centred = DoubleArray(kept.size) { kept[it] - mean }
         val spectrum = Welch.psd(centred, fs, segmentLength)
         val seconds = kept.size / fs
+        val gateRms = SignalStats.rms(centred)
         val quality = QualityGate.assess(
             durationSeconds = seconds,
-            rms = SignalStats.rms(centred),
+            rms = gateRms,
             windowRms = SignalStats.windowRms(centred, fs.toInt()),
             clipFraction = SignalStats.clipFraction(kept),
             thresholds = thresholds,
             allSamplesZero = kept.all { it == 0.0 },
         )
-        return ChannelResult(SpectralProfile.from(spectrum, plan, analysisKey), quality, seconds)
+        return ChannelResult(SpectralProfile.from(spectrum, plan, analysisKey), quality, seconds, gateRms)
     }
 
     companion object {

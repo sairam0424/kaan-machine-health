@@ -1,5 +1,6 @@
 package app.kaan.domain
 
+import app.kaan.dsp.VibrationPipeline
 import kotlin.math.ln
 
 /**
@@ -22,6 +23,13 @@ object LiveLevel {
     }
 
     fun vibration(rms: Double): Float = of(rms, VIBRATION_FLOOR, VIBRATION_CEILING)
+
+    /**
+     * The live level of the quality gate's line for learning a normal. A recording that never rises above it
+     * would be refused as "no machine signal", so below it the screen can already say "very little vibration".
+     * Tied to the gate itself so the hint and the refusal cannot drift apart.
+     */
+    val CLEAR_VIBRATION: Float = vibration(VibrationPipeline.BASELINE_THRESHOLDS.minRms)
 
     fun sound(rms: Double): Float = of(rms, SOUND_FLOOR, SOUND_CEILING)
 }

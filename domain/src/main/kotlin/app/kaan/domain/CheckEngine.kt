@@ -146,7 +146,8 @@ object CheckEngine {
         return CheckOutcome.BaselineAdded(updated, updated.baselineChecks, BASELINE_CHECKS)
     }
 
-    private fun score(
+    /** Compares one check's band levels with the machine's baseline and returns the machine with the new record. Internal so the example machine uses exactly this scorer. */
+    internal fun score(
         machine: Machine,
         vib: ChannelResult,
         snd: ChannelResult,

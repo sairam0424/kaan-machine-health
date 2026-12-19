@@ -43,7 +43,7 @@ object Explainer {
             CheckStatus.NORMAL -> "इस मशीन के लिए सामान्य"
             CheckStatus.WATCH -> "सामान्य से थोड़ा अलग"
             CheckStatus.CHANGED -> "सामान्य से साफ़ अलग"
-            CheckStatus.SIGNAL_LOST -> "मशीन का सिग्नल नहीं मिला"
+            CheckStatus.SIGNAL_LOST -> "मशीन का संकेत नहीं मिला"
         }
     }
 
@@ -59,7 +59,7 @@ object Explainer {
             CheckStatus.NORMAL -> "सामान्य"
             CheckStatus.WATCH -> "थोड़ा अलग"
             CheckStatus.CHANGED -> "साफ़ अलग"
-            CheckStatus.SIGNAL_LOST -> "सिग्नल नहीं"
+            CheckStatus.SIGNAL_LOST -> "संकेत नहीं"
         }
     }
 
@@ -79,7 +79,7 @@ object Explainer {
                 if (record.notes.isNotEmpty() && record.notes.all { it.channel == Channel.SOUND }) {
                     advice += t(lang,
                         "Only the microphone noticed a change, and it hears the whole room. Check for other noise nearby, then repeat the check.",
-                        "सिर्फ़ माइक्रोफ़ोन ने बदलाव पकड़ा है, और वह पूरे कमरे की आवाज़ सुनता है। आस-पास की दूसरी आवाज़ें देखें और जाँच दोबारा करें।")
+                        "सिर्फ़ माइक्रोफ़ोन ने बदलाव पकड़ा है, और वह पूरे कमरे की आवाज़ सुनता है। आस-पास की दूसरी आवाज़ों पर ध्यान दें और जाँच दोबारा करें।")
                 }
                 if (record.notes.isNotEmpty() && record.notes.all { it.deltaDb < 0.0 }) {
                     advice += t(lang,
@@ -89,7 +89,7 @@ object Explainer {
                 if (record.flatChange) {
                     advice += t(lang,
                         "All frequencies moved together. Pressing the phone differently can do this, so repeat the check holding the phone the same way.",
-                        "सभी आवृत्तियाँ साथ बदलीं। फ़ोन को अलग तरह से दबाने से भी ऐसा हो सकता है, इसलिए फ़ोन को पहले जैसा पकड़कर दोबारा जाँचें।")
+                        "ऊँची और नीची, सभी तरह की आवाज़-कंपन साथ बदले। फ़ोन को अलग तरह से दबाने से भी ऐसा हो सकता है, इसलिए फ़ोन को पहले जैसा पकड़कर दोबारा जाँचें।")
                 }
             }
         }
@@ -111,7 +111,7 @@ object Explainer {
             else -> {
                 val then = Instant.ofEpochMilli(thenMs).atZone(zone)
                 val sameYear = then.year == Instant.ofEpochMilli(nowMs).atZone(zone).year
-                DateTimeFormatter.ofPattern(if (sameYear) "d MMM" else "d MMM yyyy", Locale.ENGLISH).format(then)
+                DateTimeFormatter.ofPattern(if (sameYear) "d MMM" else "d MMM yyyy", if (lang == Language.HI) Locale.forLanguageTag("hi-IN") else Locale.ENGLISH).format(then)
             }
         }
     }
@@ -120,14 +120,15 @@ object Explainer {
      * What went wrong and what to do about it. [channel] matters for UNSTEADY: a steady hand cannot
      * fix a microphone that hears changing room noise.
      */
-    fun problemText(code: ProblemCode, lang: Language, channel: Channel? = null): String =
-        if (code == ProblemCode.UNSTEADY && channel == Channel.SOUND) {
-            t(lang,
-                "The sound kept changing during the recording (other machines or people nearby). Wait for a steadier moment and try again.",
-                "रिकॉर्डिंग के दौरान आवाज़ बदलती रही (पास की दूसरी मशीनें या लोग)। थोड़ी स्थिर आवाज़ का समय देखकर फिर कोशिश करें।")
-        } else {
-            genericProblemText(code, lang)
-        }
+    fun problemText(code: ProblemCode, lang: Language, channel: Channel? = null): String = when {
+        code == ProblemCode.UNSTEADY && channel == Channel.SOUND -> t(lang,
+            "The sound kept changing during the recording (other machines or people nearby). Wait for a steadier moment and try again.",
+            "रिकॉर्डिंग के दौरान आवाज़ बदलती रही (पास की दूसरी मशीनें या लोग)। थोड़ी स्थिर आवाज़ का समय देखकर फिर कोशिश करें।")
+        code == ProblemCode.TOO_QUIET && channel == Channel.SOUND -> t(lang,
+            "The microphone heard almost nothing. Is the machine running? In a very quiet room, a quiet machine can be too faint for Kaan.",
+            "माइक्रोफ़ोन को लगभग कुछ सुनाई नहीं दिया। क्या मशीन चल रही है? बहुत शांत कमरे में धीमी मशीन Kaan के लिए बहुत हल्की हो सकती है।")
+        else -> genericProblemText(code, lang)
+    }
 
     /**
      * The problems worth showing: duplicates removed, and no "no machine signal" for a channel whose
@@ -145,11 +146,11 @@ object Explainer {
             "The recording was too short. Keep the phone on the machine for the full time.",
             "रिकॉर्डिंग बहुत छोटी थी। पूरे समय फ़ोन को मशीन पर रखें।")
         ProblemCode.TOO_QUIET -> t(lang,
-            "No machine signal was found. Is the machine running, and is the phone pressed on it?",
-            "मशीन का सिग्नल नहीं मिला। क्या मशीन चल रही है और फ़ोन उस पर दबा है?")
+            "Kaan felt almost no vibration, about what the phone gives off lying still. Is the machine running, and is the phone pressed flat on it? A very quiet machine may be too faint for Kaan.",
+            "Kaan को लगभग कोई कंपन महसूस नहीं हुआ, उतना ही जितना शांत पड़ा फ़ोन खुद देता है। क्या मशीन चल रही है और फ़ोन उस पर सपाट दबा है? बहुत धीमी मशीन Kaan के लिए बहुत हल्की हो सकती है।")
         ProblemCode.UNSTEADY -> t(lang,
-            "The phone moved too much. Press it flat and hold it steady.",
-            "फ़ोन बहुत हिला। उसे सपाट दबाकर स्थिर पकड़ें।")
+            "The vibration changed too much during the recording. Press the phone flat and hold it steady, then try again.",
+            "रिकॉर्डिंग के दौरान कंपन बहुत बदलता रहा। फ़ोन को सपाट दबाकर स्थिर पकड़ें, फिर कोशिश करें।")
         ProblemCode.CLIPPING -> t(lang,
             "The sound was too loud and distorted. Keep the phone a little away from the loudest part and try again.",
             "आवाज़ बहुत तेज़ थी और बिगड़ गई। फ़ोन को सबसे तेज़ हिस्से से थोड़ा दूर रखकर फिर कोशिश करें।")
@@ -225,7 +226,7 @@ object Explainer {
             Channel.VIBRATION -> when {
                 centre < 40.0 -> t(lang,
                     "Look first at mounting bolts, the base, the coupling, and balance (blades or pulley).",
-                    "सबसे पहले माउंटिंग बोल्ट, आधार, कपलिंग और संतुलन (पंखुड़ियाँ या पुली) देखें।")
+                    "सबसे पहले माउंटिंग बोल्ट, आधार, कपलिंग और संतुलन (पंखे के ब्लेड या पुली) देखें।")
                 centre < 100.0 -> t(lang,
                     "Look first at belts, the coupling and loose parts.",
                     "सबसे पहले बेल्ट, कपलिंग और ढीले हिस्से देखें।")
@@ -239,7 +240,7 @@ object Explainer {
                     "सबसे पहले माउंटिंग और ढीले कवर देखें।")
                 centre < 2000.0 -> t(lang,
                     "Look first at belts, blades and rattling parts.",
-                    "सबसे पहले बेल्ट, पंखुड़ियाँ और खड़खड़ाते हिस्से देखें।")
+                    "सबसे पहले बेल्ट, पंखे के ब्लेड और खड़खड़ाते हिस्से देखें।")
                 else -> t(lang,
                     "Look first at bearings, lubrication and air leaks.",
                     "सबसे पहले बेयरिंग, चिकनाई और हवा के रिसाव देखें।")
