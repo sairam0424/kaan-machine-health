@@ -152,13 +152,28 @@ class AppController(private val context: Context) {
         prefs.edit().putString(KEY_LANGUAGE, language.name).apply()
     }
 
-    /** Opens the built-in example machine (creating it the first time), for people with no machine at hand. */
+    /**
+     * Opens the built-in example machine, for people with no machine at hand. It is rebuilt each time so
+     * its newest check is always "a few hours ago": a sample that aged on the phone would look like a real log.
+     */
     fun openSample() {
-        val sample = machine(SampleMachine.ID) ?: SampleMachine.create(System.currentTimeMillis()).also {
-            guarded("Could not open the sample", "सैंपल नहीं खुल सका") { repository.save(it) } ?: return
-            replaceMachine(it)
-        }
+        val sample = SampleMachine.create(System.currentTimeMillis())
+        guarded("Could not open the sample", "सैंपल नहीं खुल सका") { repository.save(sample) } ?: return
+        replaceMachine(sample)
         screen = Screen.MachineDetail(sample.id)
+    }
+
+    /** True while the Add machine dialog has been asked for from another screen (for example the sample). */
+    var addMachineRequested by mutableStateOf(false); private set
+
+    /** Goes to the machine list and opens the Add machine dialog there. */
+    fun requestAddMachine() {
+        addMachineRequested = true
+        screen = Screen.MachineList
+    }
+
+    fun addMachineRequestHandled() {
+        addMachineRequested = false
     }
 
     fun toggleLanguage() {
@@ -187,6 +202,8 @@ class AppController(private val context: Context) {
 
     /** Forget the learned normal (the history is kept) so the machine can be taught again. */
     fun resetBaseline(id: String) {
+        // The example machine is fixed example data: resetting it would leave a fake history over a real baseline.
+        if (machine(id)?.isSample == true) return
         guarded("Could not reset this machine", "मशीन रीसेट नहीं हो सकी") {
             val machine = repository.get(id) ?: return@guarded
             val reset = machine.withoutBaseline()

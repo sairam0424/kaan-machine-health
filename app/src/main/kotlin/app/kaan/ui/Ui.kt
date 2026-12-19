@@ -6,7 +6,9 @@ import android.net.Uri
 import android.provider.Settings
 import app.kaan.domain.Explainer
 import app.kaan.domain.Language
+import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
+import app.kaan.domain.SampleMachine
 import java.text.DateFormat
 import java.time.ZoneId
 import java.util.Date
@@ -21,6 +23,9 @@ fun openAppSettings(context: Context) {
 
 object Ui {
     fun t(lang: Language, en: String, hi: String): String = if (lang == Language.EN) en else hi
+
+    /** A machine's name for display: the example machine's name follows the app language; a name the user typed is theirs. */
+    fun machineName(machine: Machine, lang: Language): String = if (machine.isSample) SampleMachine.displayName(lang) else machine.name
 
     fun kindName(kind: MachineKind, lang: Language): String = when (kind) {
         MachineKind.PUMP -> t(lang, "Pump", "पंप")

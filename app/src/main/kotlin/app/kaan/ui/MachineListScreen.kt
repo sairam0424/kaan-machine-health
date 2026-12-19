@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -18,6 +20,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +54,13 @@ fun MachineListScreen(c: AppController) {
     val lang = c.language
     var adding by remember { mutableStateOf(false) }
     val machines = c.machines
+    // Another screen (the sample machine) asked to add a machine: open the dialog here, once.
+    LaunchedEffect(c.addMachineRequested) {
+        if (c.addMachineRequested) {
+            adding = true
+            c.addMachineRequestHandled()
+        }
+    }
 
     ScreenFrame(
         title = "Kaan",
@@ -102,7 +112,7 @@ private fun Summary(machines: List<Machine>, lang: Language) {
     val needLook = real.count { it.baselineComplete && it.checks.lastOrNull()?.status.let { s -> s != null && s != CheckStatus.NORMAL } }
     val text = when {
         real.isEmpty() -> Ui.t(lang, "Example machine", "उदाहरण मशीन")
-        needLook == 0 -> Ui.t(lang, "${real.size} ${machines(real.size)}, nothing flagged", "${real.size} मशीन, किसी को देखने की ज़रूरत नहीं")
+        needLook == 0 -> Ui.t(lang, "${real.size} ${machines(real.size)}, nothing flagged", "${real.size} मशीन, किसी में बदलाव नहीं मिला")
         else -> Ui.t(lang, "${real.size} ${machines(real.size)}, $needLook to look at", "${real.size} मशीन, $needLook को देखना है")
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -123,7 +133,7 @@ private fun EmptyHome(c: AppController, lang: Language) {
     ) {
         KaanMark(size = 104.dp)
         Text(
-            Ui.t(lang, "Know when a machine changes", "जानें कि मशीन कब बदली"),
+            Ui.t(lang, "Know when a machine changes", "पता करें कि मशीन में कब बदलाव आया"),
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
@@ -177,7 +187,7 @@ private fun MachineCard(machine: Machine, lang: Language, onClick: () -> Unit) {
                 KaanMark(size = 44.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(machine.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(Ui.machineName(machine, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 val kind = Ui.kindName(machine.kind, lang)
                 val subtitle = when {
                     machine.isSample -> Ui.t(lang, "Example data", "उदाहरण डेटा")
@@ -212,7 +222,8 @@ private fun AddMachineDialog(lang: Language, onDismiss: () -> Unit, onAdd: (Stri
         onDismissRequest = onDismiss,
         title = { Text(Ui.t(lang, "Add machine", "मशीन जोड़ें"), style = MaterialTheme.typography.headlineSmall) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // Scrolls: with the keyboard open or a large font the type tiles are taller than the room the dialog has.
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -234,7 +245,8 @@ private fun AddMachineDialog(lang: Language, onDismiss: () -> Unit, onAdd: (Stri
             }
         },
         confirmButton = {
-            TextButton(onClick = { onAdd(name, kind) }, modifier = Modifier.heightIn(min = Dimens.touch)) {
+            // A machine with no name would look like every other one with no name.
+            TextButton(onClick = { onAdd(name, kind) }, enabled = name.isNotBlank(), modifier = Modifier.heightIn(min = Dimens.touch)) {
                 Text(Ui.t(lang, "Add", "जोड़ें"), style = MaterialTheme.typography.labelLarge)
             }
         },

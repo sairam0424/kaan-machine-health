@@ -70,7 +70,7 @@ fun TrendChart(records: List<CheckRecord>, lang: Language, modifier: Modifier = 
             "${counts[CheckStatus.CHANGED]} clearly different, ${counts[CheckStatus.SIGNAL_LOST]} with no machine signal. " +
             "Latest: ${Explainer.statusLabel(shown.last().status, lang)}.",
         "पिछली ${shown.size} जाँचों का रुझान: ${counts[CheckStatus.NORMAL]} सामान्य, ${counts[CheckStatus.WATCH]} थोड़ी अलग, " +
-            "${counts[CheckStatus.CHANGED]} साफ़ अलग, ${counts[CheckStatus.SIGNAL_LOST]} में मशीन का सिग्नल नहीं मिला। " +
+            "${counts[CheckStatus.CHANGED]} साफ़ अलग, ${counts[CheckStatus.SIGNAL_LOST]} में मशीन का संकेत नहीं मिला। " +
             "सबसे नई: ${Explainer.statusLabel(shown.last().status, lang)}।",
     )
     val lineColor = MaterialTheme.colorScheme.outline

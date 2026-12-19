@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -25,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,13 +37,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.kaan.domain.Language
+import app.kaan.ui.Ui
 import app.kaan.ui.theme.Dimens
 
 /** One entry of the overflow menu. */
@@ -114,7 +119,7 @@ private fun TopBar(
             modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
         )
         if (onToggleLanguage != null) LanguageToggle(lang, onToggleLanguage)
-        if (menu.isNotEmpty()) OverflowMenu(menu)
+        if (menu.isNotEmpty()) OverflowMenu(menu, lang)
     }
 }
 
@@ -145,41 +150,52 @@ private fun BackArrow() {
     }
 }
 
+/** The switch stops growing at this system font scale: at 200% it would push the screen title out of the bar. */
+private const val MAX_TOGGLE_FONT_SCALE = 1.3f
+
 /** English and Hindi side by side, both always visible, so nobody has to find a hidden setting. */
 @Composable
 fun LanguageToggle(lang: Language, onToggle: () -> Unit) {
-    val shape = CircleShape
-    Row(
-        modifier = Modifier
-            .border(1.5.dp, MaterialTheme.colorScheme.outline, shape)
-            .padding(2.dp),
-    ) {
-        for ((value, label) in listOf(Language.EN to "EN", Language.HI to "हिन्दी")) {
-            val selected = lang == value
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .background(if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent, shape)
-                    .selectable(selected = selected, role = Role.RadioButton, onClick = { if (!selected) onToggle() })
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                )
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(MAX_TOGGLE_FONT_SCALE))) {
+        val shape = CircleShape
+        Row(
+            modifier = Modifier
+                .border(1.5.dp, MaterialTheme.colorScheme.outline, shape)
+                .padding(2.dp)
+                .selectableGroup(),
+        ) {
+            for ((value, label, spoken) in listOf(Triple(Language.EN, "EN", "English"), Triple(Language.HI, "हिन्दी", "हिन्दी"))) {
+                val selected = lang == value
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = TOGGLE_TARGET)
+                        .background(if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent, shape)
+                        .selectable(selected = selected, role = Role.RadioButton, onClick = { if (!selected) onToggle() })
+                        .semantics { contentDescription = spoken }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
     }
 }
 
+/** Android's accessibility minimum for a touch target. */
+private val TOGGLE_TARGET = 48.dp
+
 @Composable
-private fun OverflowMenu(items: List<MenuAction>) {
+private fun OverflowMenu(items: List<MenuAction>, lang: Language) {
     var open by remember { mutableStateOf(false) }
     val dot = MaterialTheme.colorScheme.onBackground
     Box {
-        IconTarget(onClick = { open = true }, description = "More") {
+        IconTarget(onClick = { open = true }, description = Ui.t(lang, "More options", "और विकल्प")) {
             Canvas(Modifier.size(24.dp)) {
                 for (i in 0..2) drawCircle(dot, radius = 2.4.dp.toPx(), center = Offset(size.width / 2, size.height * (0.2f + 0.3f * i)))
             }

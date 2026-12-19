@@ -19,9 +19,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.kaan.AppController
@@ -31,6 +40,7 @@ import app.kaan.Screen
 import app.kaan.domain.CheckStatus
 import app.kaan.domain.Explainer
 import app.kaan.domain.Language
+import app.kaan.domain.LiveLevel
 import app.kaan.domain.ProblemCode
 import app.kaan.ui.components.ChangeBars
 import app.kaan.ui.components.KCard
@@ -48,9 +58,6 @@ import app.kaan.ui.theme.statusPalette
 /** After this many seconds a recording whose vibration never rose above [QUIET_VIBRATION_LEVEL] gets a gentle hint. */
 private const val QUIET_HINT_AFTER_MS = 6_000L
 
-/** On the 0 to 1 live scale, about the phone's own idle noise (see LiveLevel): nothing above this means no machine was felt. */
-private const val QUIET_VIBRATION_LEVEL = 0.15f
-
 @Composable
 fun CheckingScreen(c: AppController, machineId: String, phase: CheckPhase) {
     val lang = c.language
@@ -59,10 +66,11 @@ fun CheckingScreen(c: AppController, machineId: String, phase: CheckPhase) {
         title = name,
         lang = lang,
         onToggleLanguage = null,
-        bottomBar = {
-            if (phase !is CheckPhase.Analysing) {
-                SecondaryButton(Ui.t(lang, "Cancel", "रद्द करें"), onClick = { c.requestCancel() })
-            }
+        // While analysing there is nothing to press, so no bar at all rather than an empty one.
+        bottomBar = if (phase is CheckPhase.Analysing) {
+            null
+        } else {
+            { SecondaryButton(Ui.t(lang, "Cancel", "रद्द करें"), onClick = { c.requestCancel() }) }
         },
     ) {
         when (phase) {
@@ -85,17 +93,18 @@ private fun GetReady(phase: CheckPhase.GetReady, lang: Language) {
     )
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         val total = AppController.PRE_ROLL_SECONDS
+        val size = ringSize(0.22f)
         ProgressRing(
             progress = (total - phase.secondsLeft + 1).toFloat() / total,
-            size = 180.dp,
+            size = size,
             description = Ui.t(lang, "Recording starts in ${phase.secondsLeft} seconds", "रिकॉर्डिंग ${phase.secondsLeft} सेकंड में शुरू होगी"),
         ) {
-            Text("${phase.secondsLeft}", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
+            Text("${phase.secondsLeft}", style = TextStyle(fontSize = ringDigitSize(size), fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
         }
     }
     Text(
         Ui.t(lang, "Press the phone flat on the machine body, on your marked spot. It buzzes when recording starts.",
-            "फ़ोन को मशीन की बॉडी पर अपनी चिह्नित जगह पर सपाट दबाएँ। रिकॉर्डिंग शुरू होने पर यह कंपन करेगा।"),
+            "फ़ोन को मशीन की बॉडी पर अपनी चिह्नित जगह पर सपाट दबाएँ। रिकॉर्डिंग शुरू होने पर फ़ोन वाइब्रेट होगा।"),
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
@@ -117,12 +126,15 @@ private fun Recording(phase: CheckPhase.Recording, lang: Language) {
         color = MaterialTheme.colorScheme.onBackground,
     )
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // Sized to the screen: the meters and the hint below must be visible without scrolling, because the phone is pressed on a machine.
+        val size = ringSize(0.27f)
         ProgressRing(
             progress = (phase.elapsedMs.toFloat() / phase.totalMs).coerceIn(0f, 1f),
+            size = size,
             description = Ui.t(lang, "Recording: $seconds of $totalSeconds seconds", "रिकॉर्डिंग: $totalSeconds में से $seconds सेकंड"),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$seconds", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
+                Text("$seconds", style = TextStyle(fontSize = ringDigitSize(size), fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
                 Text(
                     Ui.t(lang, "of $totalSeconds seconds", "$totalSeconds सेकंड में से"),
                     style = MaterialTheme.typography.bodyMedium,
@@ -140,10 +152,12 @@ private fun Recording(phase: CheckPhase.Recording, lang: Language) {
         MeterRow(Ui.t(lang, "Vibration", "कंपन"), phase.vibration)
         MeterRow(Ui.t(lang, "Sound", "आवाज़"), phase.sound)
     }
-    if (phase.elapsedMs >= QUIET_HINT_AFTER_MS && peak < QUIET_VIBRATION_LEVEL) {
+    // The same line the quality gate uses to refuse "no machine signal", so the hint and the refusal cannot disagree.
+    if (phase.elapsedMs >= QUIET_HINT_AFTER_MS && peak < LiveLevel.CLEAR_VIBRATION) {
         // A hint, not an error: the amber of "a little different", never the red of a failure.
         val hint = statusPalette(CheckStatus.WATCH)
-        KCard(container = hint.container) {
+        // Announced to a screen reader when it appears: the user cannot look away from the machine to find it.
+        KCard(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, container = hint.container) {
             Text(
                 Ui.t(lang, "Very little vibration so far. Is the machine running, and is the phone pressed flat on its body?",
                     "अब तक बहुत कम कंपन मिला है। क्या मशीन चल रही है और फ़ोन उसकी बॉडी पर सपाट दबा है?"),
@@ -163,7 +177,7 @@ private fun Recording(phase: CheckPhase.Recording, lang: Language) {
 private fun MeterRow(label: String, level: Float) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-        LevelMeter(level)
+        LevelMeter(level, description = label)
     }
 }
 
@@ -224,7 +238,7 @@ fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
                     } else {
                         // A permission denied in Settings cannot be asked for again in the app: go there.
                         c.tell(Ui.t(lang, "The microphone permission is off. Turn it on under Permissions, then come back and start the check.",
-                            "माइक्रोफ़ोन की अनुमति बंद है। अनुमतियाँ में उसे चालू करें, फिर लौटकर जाँच शुरू करें।"))
+                            "माइक्रोफ़ोन की अनुमति बंद है। अनुमतियों में उसे चालू करें, फिर लौटकर जाँच शुरू करें।"))
                         c.open(Screen.MachineDetail(machineId))
                         openAppSettings(context)
                     }
@@ -253,7 +267,7 @@ private fun BaselineSaved(result: ResultUi.BaselineSaved, lang: Language) {
     val done = result.have >= result.need
     KCard(container = MaterialTheme.colorScheme.primaryContainer) {
         Text(
-            Ui.t(lang, "Healthy check saved", "सही जाँच सहेजी गई"),
+            Ui.t(lang, "Healthy check saved", "ठीक-ठाक जाँच सहेजी गई"),
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
         )
@@ -291,6 +305,15 @@ private fun Scored(result: ResultUi.Scored, lang: Language) {
         KCard {
             e.adviceLines.forEach {
                 Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            }
+            if (record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED) {
+                // The "look first" pointers come from the frequency range alone. Say so, so they are not read as a finding.
+                Text(
+                    Ui.t(lang, "These are only places to look first, guessed from the frequency. They are not a finding.",
+                        "ये सिर्फ़ पहले देखने की जगहें हैं, आवृत्ति से लगाया अंदाज़ा। ये कोई पक्का नतीजा नहीं हैं।"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -352,6 +375,23 @@ private fun Failed(result: ResultUi.Failed, lang: Language) {
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onErrorContainer,
         )
-        Text(result.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+        // The reason comes from the phone's system in English; label it so a Hindi reader knows what it is.
+        Text(
+            Ui.t(lang, "Technical detail:", "तकनीकी जानकारी (अंग्रेज़ी में):") + " " + result.message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+        )
     }
 }
+
+private val MIN_RING = 140.dp
+private val MAX_RING = 220.dp
+
+/** A ring sized to the screen: the recording screen has to fit its ring, two meters and a hint on a small phone. */
+@Composable
+private fun ringSize(heightFraction: Float): Dp =
+    (LocalConfiguration.current.screenHeightDp * heightFraction).dp.coerceIn(MIN_RING, MAX_RING)
+
+/** The ring's digit is sized from the ring, not from the system font, so it stays inside the ring at a very large font. */
+@Composable
+private fun ringDigitSize(ring: Dp): TextUnit = with(LocalDensity.current) { (ring * 0.4f).toSp() }

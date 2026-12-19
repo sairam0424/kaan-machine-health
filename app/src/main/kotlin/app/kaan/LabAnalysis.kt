@@ -30,14 +30,16 @@ object LabAnalysis {
             val rate = Resampler.medianRateHz(t)
             out += fmt("Delivered rate: %.0f Hz (requested %d us, sensor minimum %d us)",
                 rate, imu.requestedPeriodUs, imu.sensorMinDelayUs)
-            val pipeline = VibrationPipeline.forNativeRate(rate)
+            // The gate a baseline check must pass, so the summary says whether this recording could teach a normal.
+            val pipeline = VibrationPipeline.forNativeRate(rate, VibrationPipeline.BASELINE_THRESHOLDS)
             val r = pipeline.process(
                 t,
                 DoubleArray(imu.size) { imu.x[it].toDouble() },
                 DoubleArray(imu.size) { imu.y[it].toDouble() },
                 DoubleArray(imu.size) { imu.z[it].toDouble() },
             )
-            out + describe("Vibration", r, "m/s2")
+            out + describe("Vibration", r, "m/s2") +
+                fmt("Vibration gate RMS %.4f m/s2; a baseline check needs at least %.3f", r.rms, VibrationPipeline.BASELINE_THRESHOLDS.minRms)
         } catch (e: RuntimeException) {
             out + "Vibration not analysed: ${e.message}"
         }

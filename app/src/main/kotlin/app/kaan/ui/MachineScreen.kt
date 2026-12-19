@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -95,10 +97,10 @@ fun MachineScreen(c: AppController, machineId: String) {
         menu = menu,
         bottomBar = {
             when {
-                machine.isSample -> PrimaryButton(Ui.t(lang, "Add your own machine", "अपनी मशीन जोड़ें"), onClick = { c.open(Screen.MachineList) })
+                machine.isSample -> PrimaryButton(Ui.t(lang, "Add your own machine", "अपनी मशीन जोड़ें"), onClick = c::requestAddMachine)
                 !machine.baselineComplete -> PrimaryButton(
                     Ui.t(lang, "Record healthy check ${machine.baselineChecks + 1} of ${CheckEngine.BASELINE_CHECKS}",
-                        "सही जाँच ${machine.baselineChecks + 1} / ${CheckEngine.BASELINE_CHECKS} रिकॉर्ड करें"),
+                        "ठीक-ठाक जाँच ${machine.baselineChecks + 1} / ${CheckEngine.BASELINE_CHECKS} रिकॉर्ड करें"),
                     onClick = ::begin,
                 )
                 else -> PrimaryButton(Ui.t(lang, "Check now (30 seconds)", "अभी जाँचें (30 सेकंड)"), onClick = ::begin)
@@ -107,13 +109,16 @@ fun MachineScreen(c: AppController, machineId: String) {
     ) {
         // The name is content, not top-bar text, so a long name wraps instead of being cut off by the language switch.
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(machine.name, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+            Text(Ui.machineName(machine, lang), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
             Text(
                 Ui.kindName(machine.kind, lang),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        // First, where it cannot be missed: the record button is at the bottom and this is why it seemed to do nothing.
+        if (permissionDenied) PermissionNeeded(lang) { openAppSettings(context) }
 
         if (machine.isSample) SampleBanner(lang)
 
@@ -122,8 +127,6 @@ fun MachineScreen(c: AppController, machineId: String) {
         } else {
             LatestResult(machine, lang)
         }
-
-        if (permissionDenied) PermissionNeeded(lang) { openAppSettings(context) }
 
         if (machine.checks.size >= 2) {
             SectionTitle(Ui.t(lang, "Trend", "रुझान"))
@@ -137,11 +140,14 @@ fun MachineScreen(c: AppController, machineId: String) {
             onDismissRequest = { confirmRelearn = false },
             title = { Text(Ui.t(lang, "Learn normal again?", "सामान्य स्थिति फिर से सिखाएँ?"), style = MaterialTheme.typography.headlineSmall) },
             text = {
-                Text(
-                    Ui.t(lang, "Use this after a repair or if the first checks were taken in a different state. The history is kept; Kaan will ask for ${CheckEngine.BASELINE_CHECKS} new healthy checks.",
-                        "मरम्मत के बाद या पहली जाँचें किसी और स्थिति में ली गई हों तो यह करें। इतिहास बना रहेगा; Kaan ${CheckEngine.BASELINE_CHECKS} नई सही जाँचें माँगेगा।"),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+                // Scrolls: at a large font on a small phone the text is taller than the dialog.
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        Ui.t(lang, "Use this after a repair or if the first checks were taken in a different state. The history is kept; Kaan will ask for ${CheckEngine.BASELINE_CHECKS} new healthy checks.",
+                            "मरम्मत के बाद या पहली जाँचें किसी और स्थिति में ली गई हों तो यह करें। इतिहास बना रहेगा; Kaan ${CheckEngine.BASELINE_CHECKS} नई ठीक-ठाक जाँचें माँगेगा।"),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = { confirmRelearn = false; c.resetBaseline(machineId) }, modifier = Modifier.heightIn(min = Dimens.touch)) {
@@ -159,7 +165,7 @@ fun MachineScreen(c: AppController, machineId: String) {
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text(Ui.t(lang, "Delete ${machine.name}?", "${machine.name} हटाएँ?"), style = MaterialTheme.typography.headlineSmall) },
+            title = { Text(Ui.t(lang, "Delete ${Ui.machineName(machine, lang)}?", "${Ui.machineName(machine, lang)} हटाएँ?"), style = MaterialTheme.typography.headlineSmall) },
             text = {
                 Text(
                     Ui.t(lang, "Its baseline and history will be removed from this phone.", "इसकी बेसलाइन और इतिहास इस फ़ोन से हट जाएँगे।"),
@@ -210,7 +216,7 @@ private fun LearningCard(machine: Machine, lang: Language) {
         StepDots(done = machine.baselineChecks, total = CheckEngine.BASELINE_CHECKS)
         Text(
             Ui.t(lang, "${machine.baselineChecks} of ${CheckEngine.BASELINE_CHECKS} healthy checks done. Kaan starts telling you about changes after ${CheckEngine.BASELINE_CHECKS}.",
-                "${CheckEngine.BASELINE_CHECKS} में से ${machine.baselineChecks} सही जाँचें हो चुकीं। ${CheckEngine.BASELINE_CHECKS} के बाद Kaan बदलाव बताना शुरू करेगा।"),
+                "${CheckEngine.BASELINE_CHECKS} में से ${machine.baselineChecks} ठीक-ठाक जाँचें हो चुकीं। ${CheckEngine.BASELINE_CHECKS} के बाद Kaan बदलाव बताना शुरू करेगा।"),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -221,7 +227,7 @@ private fun LearningCard(machine: Machine, lang: Language) {
         Tip(Ui.t(lang, "Press the phone flat on the body. Mark the exact spot with tape and use it every time.",
             "फ़ोन को बॉडी पर सपाट दबाएँ। सही जगह टेप से निशान लगाएँ और हर बार वही जगह इस्तेमाल करें।"))
         Tip(Ui.t(lang, "Hold it steady for 30 seconds. The phone buzzes when recording starts and ends.",
-            "30 सेकंड स्थिर रखें। रिकॉर्डिंग शुरू और ख़त्म होने पर फ़ोन कंपन करता है।"))
+            "30 सेकंड स्थिर रखें। रिकॉर्डिंग शुरू और ख़त्म होने पर फ़ोन वाइब्रेट होता है।"))
         Text(
             Ui.t(lang, "Kaan listens with the microphone and feels with the motion sensor. Everything is analysed on this phone. The app has no internet access, and ordinary checks keep no sound recording.",
                 "Kaan माइक्रोफ़ोन से सुनता और मोशन सेंसर से महसूस करता है। सब कुछ इसी फ़ोन पर जाँचा जाता है। ऐप में इंटरनेट नहीं है, और आम जाँचों में आवाज़ की रिकॉर्डिंग नहीं रखी जाती।"),
@@ -281,7 +287,7 @@ private fun PermissionNeeded(lang: Language, onOpenSettings: () -> Unit) {
     KCard(container = MaterialTheme.colorScheme.errorContainer) {
         Text(
             Ui.t(lang, "Kaan needs the microphone to listen to the machine. Turn it on under Permissions, then try again.",
-                "मशीन की आवाज़ सुनने के लिए Kaan को माइक्रोफ़ोन चाहिए। अनुमतियाँ में उसे चालू करें, फिर दोबारा कोशिश करें।"),
+                "मशीन की आवाज़ सुनने के लिए Kaan को माइक्रोफ़ोन चाहिए। अनुमतियों में उसे चालू करें, फिर दोबारा कोशिश करें।"),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onErrorContainer,
         )

@@ -1,5 +1,6 @@
 package app.kaan
 
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -45,6 +46,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // This Activity handles dark-mode changes itself (it must not restart mid-recording), so the system-bar
+        // icon colours, chosen once in onCreate, have to be chosen again or they stay dark on a dark screen.
+        enableEdgeToEdge()
     }
 
     override fun onStop() {

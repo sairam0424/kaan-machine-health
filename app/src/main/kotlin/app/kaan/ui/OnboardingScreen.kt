@@ -73,7 +73,7 @@ private fun Welcome(c: AppController, lang: Language) {
     ) {
         KaanMark(size = 120.dp)
         Text(
-            Ui.t(lang, "Know when a machine changes", "जानें कि मशीन कब बदली"),
+            Ui.t(lang, "Know when a machine changes", "पता करें कि मशीन में कब बदलाव आया"),
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
@@ -122,7 +122,7 @@ private fun HowItWorks(lang: Language) {
         Point("1", Ui.t(lang, "Press the phone flat on the machine body while it runs normally.", "मशीन के सामान्य रूप से चलते समय फ़ोन को उसकी बॉडी पर सपाट दबाएँ।"))
         Point("2", Ui.t(lang, "Hold steady for 30 seconds. Mark the spot with tape and use it every time.", "30 सेकंड स्थिर रखें। जगह पर टेप से निशान लगाएँ और हर बार वही इस्तेमाल करें।"))
         Point("3", Ui.t(lang, "Record ${CheckEngine.BASELINE_CHECKS} healthy checks. After that, each check tells you if it is still normal.",
-            "${CheckEngine.BASELINE_CHECKS} सही जाँचें रिकॉर्ड करें। उसके बाद हर जाँच बताती है कि वह अब भी सामान्य है या नहीं।"))
+            "${CheckEngine.BASELINE_CHECKS} ठीक-ठाक जाँचें रिकॉर्ड करें। उसके बाद हर जाँच बताती है कि वह अब भी सामान्य है या नहीं।"))
     }
 }
 

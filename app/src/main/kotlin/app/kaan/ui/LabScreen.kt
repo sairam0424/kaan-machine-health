@@ -60,7 +60,8 @@ fun LabScreen(c: AppController) {
     ScreenFrame(
         title = "Kaan Lab",
         lang = c.language,
-        onToggleLanguage = null,
+        // The privacy notice below is the one text here that matters to a person who reads Hindi, so the switch stays.
+        onToggleLanguage = c::toggleLanguage,
         onBack = { if (busy) c.requestCancel() else c.open(Screen.MachineList) },
         bottomBar = {
             PrimaryButton(
@@ -91,9 +92,13 @@ fun LabScreen(c: AppController) {
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                "Privacy: this keeps a raw recording of the microphone (it can contain speech) and the " +
-                    "accelerometer on this phone. Nothing is uploaded, but on older Android versions other apps " +
-                    "may be able to read the folder. Copy what you need, then delete the recordings.",
+                Ui.t(c.language,
+                    "Privacy: this keeps a raw recording of the microphone (it can contain speech) and the " +
+                        "accelerometer on this phone. Nothing is uploaded, but on older Android versions other apps " +
+                        "may be able to read the folder. Copy what you need, then delete the recordings.",
+                    "निजता: यह फ़ोन पर माइक्रोफ़ोन की कच्ची रिकॉर्डिंग (उसमें बातचीत आ सकती है) और एक्सेलेरोमीटर का डेटा रखता है। " +
+                        "कुछ भी अपलोड नहीं होता, लेकिन पुराने Android में दूसरे ऐप उस फ़ोल्डर को पढ़ सकते हैं। " +
+                        "जो चाहिए कॉपी करें, फिर रिकॉर्डिंग हटा दें।"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

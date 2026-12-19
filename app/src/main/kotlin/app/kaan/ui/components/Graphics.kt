@@ -20,7 +20,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -102,13 +104,24 @@ fun StepDots(done: Int, total: Int, modifier: Modifier = Modifier) {
 
 /** A horizontal level bar from 0 to 1, for the live signal while recording. */
 @Composable
-fun LevelMeter(level: Float, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+fun LevelMeter(level: Float, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary, description: String? = null) {
     Box(
         modifier
             .fillMaxWidth()
             .height(14.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(
+                if (description != null) {
+                    // A screen reader hears what the bar shows: its name and how full it is.
+                    Modifier.semantics {
+                        contentDescription = description
+                        progressBarRangeInfo = ProgressBarRangeInfo(level.coerceIn(0f, 1f), 0f..1f)
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         Box(
             Modifier
