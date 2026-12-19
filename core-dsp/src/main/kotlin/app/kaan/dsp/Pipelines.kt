@@ -100,8 +100,33 @@ class VibrationPipeline(
         private const val ANTI_ALIAS_ABOVE = 1.1
         private const val ANTI_ALIAS_CUTOFF = 0.45
 
-        /** Placeholder gate (RMS in m/s^2 after high-pass); calibrate on idle-phone and real-machine recordings. */
-        val DEFAULT_THRESHOLDS = QualityThresholds(minSeconds = 8.0, minRms = 0.003)
+        /**
+         * The accelerometer's own noise, RMS in m/s^2 at the gate (the magnitude of the three high-passed
+         * axes), measured on one real budget phone (Realme 3 Pro) lying still on a table: 0.040 per second,
+         * quietest seconds 0.038 to 0.045. Other phones will differ; this is one measurement.
+         */
+        const val PHONE_NOISE_FLOOR = 0.040
+
+        /** How far above the noise a recording must be before it can be called a machine. A judgement, not a calibrated value. */
+        private const val CLEARLY_ABOVE_NOISE = 1.5
+
+        /**
+         * For scoring a check. A recording at the sensor's noise is not rejected: a machine that has been
+         * switched off is a result (no machine signal), and the app should record it. But steadiness is not
+         * judged on noise, so a still phone is never told it "moved too much".
+         * Placeholder values: calibrate on real-machine recordings.
+         */
+        val DEFAULT_THRESHOLDS = QualityThresholds(
+            minSeconds = 8.0,
+            minRms = 0.003,
+            steadyAboveRms = CLEARLY_ABOVE_NOISE * PHONE_NOISE_FLOOR,
+        )
+
+        /**
+         * For the checks that teach a machine's normal. The signal must be clearly above the sensor's
+         * noise: otherwise a machine that is switched off would be saved as what "normal" looks like.
+         */
+        val BASELINE_THRESHOLDS = DEFAULT_THRESHOLDS.copy(minRms = CLEARLY_ABOVE_NOISE * PHONE_NOISE_FLOOR)
 
         /** Snaps a measured rate to a canonical rate, so small wobble in the measurement never changes the plan. */
         fun canonicalFs(nativeRateHz: Double): Double {
@@ -116,10 +141,10 @@ class VibrationPipeline(
          * Builds a pipeline for the rate the phone delivers. Store [analysisKey] and [plan] with a
          * baseline and rebuild the same settings for every later check of that machine.
          */
-        fun forNativeRate(nativeRateHz: Double): VibrationPipeline {
+        fun forNativeRate(nativeRateHz: Double, thresholds: QualityThresholds = DEFAULT_THRESHOLDS): VibrationPipeline {
             val fs = canonicalFs(nativeRateHz)
             val segment = Fft.floorPowerOfTwo((fs * 2.56).toInt())
-            return VibrationPipeline(fs, BandPlan.logSpaced(3.0, 0.4 * fs, 12), segment)
+            return VibrationPipeline(fs, BandPlan.logSpaced(3.0, 0.4 * fs, 12), segment, thresholds = thresholds)
         }
     }
 }

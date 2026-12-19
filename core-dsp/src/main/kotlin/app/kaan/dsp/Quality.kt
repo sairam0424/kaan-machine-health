@@ -23,6 +23,12 @@ data class QualityThresholds(
     val minRms: Double,
     val maxRmsVariation: Double = 0.5,
     val maxClipFraction: Double = 0.001,
+    /**
+     * Steadiness (see [maxRmsVariation]) is only judged at or above this RMS. By default it is [minRms].
+     * Raise it where the sensor has its own noise: the variation of pure noise says nothing about the
+     * user's hand.
+     */
+    val steadyAboveRms: Double = minRms,
 )
 
 object SignalStats {
@@ -79,7 +85,7 @@ object QualityGate {
         if (allSamplesZero) issues.add(QualityIssue.SILENT_INPUT)
         // Steadiness only means something when there is a signal: the variation of a near-zero
         // signal is meaningless and would blame the user's hand for a machine that is simply off.
-        if (rms >= thresholds.minRms &&
+        if (rms >= thresholds.minRms && rms >= thresholds.steadyAboveRms &&
             SignalStats.coefficientOfVariation(windowRms) > thresholds.maxRmsVariation
         ) {
             issues.add(QualityIssue.UNSTEADY)
