@@ -182,7 +182,7 @@ Field recordings come from the app's Field recording screen (called the Lab scre
 - Detection results on at least 3 real machines, with false alarms and misses shown. Not done yet: no check has been recorded on a real running machine.
 - Time to first useful result for a new machine.
 - Battery and heat during a 30-second check and during a 10-check session.
-- Interviews with about 10 technicians or owners about whether a check record changes what they do.
+- Interviews with five to ten technicians or owners about whether a check record changes what they do.
 
 ## 9. Business viability
 
