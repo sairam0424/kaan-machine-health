@@ -10,6 +10,53 @@ Dates are Indian Standard Time (UTC+5:30). GitHub's API lists the 0.4.0 and 0.5.
 
 Nothing yet.
 
+## [0.5.1] - 2026-12-20
+
+A motion pass over the whole app, and fixes from independent reviews of 0.5.0 and of this release candidate: clearer wording when an early baseline check may be the odd one, "yesterday" by calendar date, a 40-character limit on machine names, and a message for a sensor that gives no readings. Nothing that decides a result changed: the thresholds, the knock and frozen-sensor tests, the repeat rule and the evidence rule are as in 0.5.0.
+
+- Version 0.5.1 (versionCode 5). Android 8.0 or newer (minSdk 26, targetSdk 36). Permissions are the same as in 0.5.0: microphone, high-rate sensors and vibrate (the signed app also holds one internal permission of its own name that no other app can hold). No internet permission.
+- Signed APK SHA-256: `d04a3b6e1edf01b79ac2320c6eb75e61ba5ab7009d8df76a20521fe10d89c313` (1,446,131 bytes). Signing certificate SHA-256: `cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f` (the same key as 0.3.0, 0.4.0 and 0.5.0), so it installs as an update. Built from the `release/0.5.1` branch at ffaa78d (13 commits over c4b0cdc, which is 0.5.0 plus its documentation); merged to `main` as 1e2edb9 with an identical source tree, and published as the v0.5.1 release on 20 Dec 2026 at 18:13 IST.
+- 300 automated JVM tests, 0 failures (signal core 95, decision logic and wording 192, laptop tool 13). The 39 tests added since 0.5.0 are all in decision logic and wording; no existing test was edited. The screens have no automated UI tests; they were checked on an emulator.
+- 0.5.0 stays published as an earlier release, with the numbers given in its own section below.
+
+### Added
+
+- A motion pass. Most durations come from one scale (a press answers in 80 ms and releases in 150 ms, a close takes 150 ms, an open 250 ms, a slow draw-in 400 ms, list steps are 40 ms apart and stop adding delay after 240 ms); the recording ring (300 ms) and the level meters (60 ms up, 260 ms down) have their own timings. None of the app's own motion loops; the only loops are Material's own spinners while a recording is analysed or a field recording is saved. What moves:
+  - Screens. Going deeper slides the new screen in from the end by 24 dp while it fades in (250 ms), going back mirrors that, and the screen that leaves fades out (150 ms). A check and its result sit at the same depth, so a result fades in where the recording was, and "Check again" is not a slide backwards. The phases of one recording do not replay the transition. The leaving screen is removed from the accessibility tree while it goes (set in code, not tried with TalkBack).
+  - Onboarding. Pages slide in 24 dp with a fade once the old page has left. The Kaan mark draws its five bars once on the welcome page, and not again when Back returns to it.
+  - The English / Hindi switch. One pill slides to the other half, and the label colour follows it.
+  - The verdict shape. On a fresh result the shape settles in from 88% of its size (it never grows past full size) while its mark draws in over 400 ms, starting 100 ms in. It plays only on a fresh result: a machine screen you come back to, the status pills and the rows show the finished shape.
+  - Press feedback. Buttons and tappable cards shrink to 97% while pressed.
+  - Live meters. The recording ring glides between values, the level meters rise in 60 ms and fall in 260 ms while the level read aloud stays the real one, and the step dots ease their fill (150 ms).
+  - The get-ready countdown. The digit rolls up 16 dp as it changes, inside the ring's single spoken description.
+  - Results and first run. The blocks of a scored result rise in 12 dp with a 40 ms stagger, in at most four steps. On first run the home screen's heading, steps, closing note and sample-machine button rise in a short staggered sequence.
+  - Banners. The microphone-permission card, the microphone-allowed card, the sample-machine banner and the learning card open and close by growing and shrinking with a fade, so what is below them slides instead of jumping. "Learn normal again" swaps the learning card and the result the same way.
+  - The trend chart and the change bars. The chart's line draws from left to right over 400 ms, the status shapes pop in behind it, one after another (their start times add up to at most 240 ms), and the selection ring grows in over 150 ms when the selected check changes. The change bars grow from empty on a fresh result (250 ms, one row after another). A finished chart and finished bars are drawn at their normal size.
+  - Digits keep a fixed width (tabular figures) in the display, headline medium and small, title large and medium, and body large and medium text styles, so the countdown and other counters do not shift the text around them.
+  - The phone's animation setting. When the phone has animations switched off (animator duration scale 0), screen changes, onboarding pages, banners, the countdown digit, the language pill, the ring and the meters jump to their end state instead of moving, and draw-ins start finished.
+- An evidence line on the machine screen. Under a latest check that reads "A little different" or "Clearly different", the machine screen now shows the same "Evidence that it changed" line as the result screen (a word and the number of checks behind it, never a percentage). A check saved without evidence shows no line.
+- A card on About and limits, "Why Kaan asks you to check again", in English and Hindi. It says that the first time a check stands out Kaan says "A little different" and asks for a check again; that "Clearly different" needs a check far from normal and the check just before it, made within 14 days, to have stood out too; and that the evidence line is a word (low, medium or strong) with the number of checks behind it, not a percentage or a chance.
+- A sentence under the trend chart, in English and Hindi: a point above the solid line can still read "A little different", because Kaan says "Clearly different" only when the check just before it also stood out. The chart draws the raw distance, and the word is held back until a repeat.
+
+### Changed
+
+- Machine names stop at 40 characters. The name field stops at 40 and says "A name can have up to 40 characters." A pasted longer name is cut. The cut does not split an emoji's surrogate pair or a joined emoji sequence, a letter from its vowel sign or accent, or a Devanagari conjunct. The 40 is counted the way Android counts text, so an emoji can count as more than one. The Hindi line gives no number, because the count is not the number of letters a reader sees. Names already saved are not shortened, but a name wraps to at most three lines on a list card and on the machine screen and then ends in an ellipsis (a screen reader still reads all of it), and the shared check record cuts it to 40 characters.
+- The notice dialog (shown when a save or delete fails) now has the heading "Please note" and an OK button in the chosen language ("ध्यान दें" and "ठीक है" in Hindi). Before, it had no heading and its button always read "OK".
+
+### Fixed
+
+- One odd early check could block every later one, and the message blamed the new check. While a machine has only one or two normal checks, a new check that differs strongly from them is refused. The refusal now also says that an earlier check may be the odd one and where the way out is: in the machine's menu, "Learn normal again" (the result screen has no such button). It still says to press the phone in the same spot. Every refused channel under "More details" uses the same wording. Detection and thresholds are unchanged.
+- "Yesterday" followed the length of the gap, not the calendar. Any gap of 24 to 48 hours read "yesterday". Past the first hour it now follows the calendar date in the phone's time zone: a check from the day before today is "yesterday", even when it was under 24 hours ago, and a check from two dates back is "2 days ago", even when it was only just over 24 hours ago. Under an hour it is "just now" or minutes, never "yesterday".
+- A sensor that starts but delivers nothing now ends with its own message, in English and Hindi: "The phone's vibration sensor started but gave no readings. Nothing was saved. Close other apps that use sensors or restart the phone, then try again." The screen's headline is still "Something went wrong"; before, the line under it was the general "Something went wrong while checking. Nothing was saved. Please try again."
+- After the microphone permission prompt is answered, the machine page returns to the top, so the red permission card or the green allowed card is in view. The button that asks for the microphone is pinned at the bottom of a page that may be scrolled down, so the card could be out of sight and the tap seemed to do nothing.
+
+### Known limits
+
+- The motion and the new screens were checked on an emulator, including an update over 0.5.0 that kept the saved machine. On 20 Dec the signed 0.5.1 APK was installed fresh on one Realme 3 Pro (Android 11) and run through a short smoke test: the first-run pages, the sample machine, the English and Hindi switch, adding a machine, a 30-second check with the phone lying still (refused as expected, with the quiet-vibration hint shown while it recorded) and the notice box after leaving the app during a recording. It was not tried on a running machine, and nobody has judged how smooth the motion is on a phone. An update over an installed 0.5.0 has not been run on a real phone.
+- There has been no TalkBack pass. The accessibility behaviour added here (the leaving screen hidden while it goes, the dialog heading, the name-limit line read out when typing stops) is set in code and has not been heard on a device.
+- The Hindi text has not been read by a native speaker. That includes the texts new in 0.5.1: the early-baseline refusal, the silent-sensor message, the About card, the trend sentence, the dialog heading and the name-limit line.
+- Nothing has been recorded on a real running machine, and every decision threshold is still an initial value, unchanged from 0.5.0. On 20 Dec one check with the Realme 3 Pro lying still was refused as too quiet ("Kaan felt almost no vibration..."), which is what the learning gate is for; the longer idle-phone retest (several checks) is still to do.
+
 ## [0.5.0] - 2026-12-20
 
 The capture engine now leaves knocks and voices out of the average, refuses recordings with a frozen sensor or dropped audio, asks for a repeat before it says "Clearly different", and says how much evidence a flagged check has.
@@ -108,7 +155,8 @@ These were corrected in review before the first tag; no earlier tagged release h
 
 Work started on 15 Dec 2026 and was merged to `main` in four pull requests between 17 and 19 Dec, without a tag: the prototype (#1), review and verify fixes (#2), real-phone fixes with the trend chart, icon and CI (#3), and the redesigned interface (#4). 0.3.0 is the first tag and contains all of it.
 
-[Unreleased]: https://github.com/sairam0424/kaan-machine-health/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/sairam0424/kaan-machine-health/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/sairam0424/kaan-machine-health/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/sairam0424/kaan-machine-health/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/sairam0424/kaan-machine-health/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.3.0

@@ -3,7 +3,7 @@
 [![ci](https://github.com/sairam0424/kaan-machine-health/actions/workflows/ci.yml/badge.svg)](https://github.com/sairam0424/kaan-machine-health/actions/workflows/ci.yml)
 
 **iQOO Builders Cup, India Edition | Track: Open Innovation | Team: Not-Human's (solo lead)**
-**Status: working prototype, release 0.5.0 (20 Dec 2026; [get the app](#get-the-app)). Built and tested on synthetic recordings and an emulator; an earlier build was also run on one real phone (idle), and 0.5.0 has not been re-tested there. Not yet validated on real machines: see [section 3a](#3a-what-exists-today).**
+**Status: working prototype, release 0.5.1 (20 Dec 2026; [get the app](#get-the-app)). Built and tested on synthetic recordings and an emulator; an earlier build was also run on one real phone (idle), and 0.5.1 had a short smoke test on that phone on 20 Dec (screens and one check lying still; see section 3a). Not yet validated on real machines: see [section 3a](#3a-what-exists-today).**
 
 > Hold your phone to a pump, mill or motor for 30 seconds. Kaan learns that machine's normal, then tells you when it changes.
 
@@ -11,10 +11,10 @@
 
 ## Get the app
 
-Kaan 0.5.0 is a prototype for Android phones. You install it from a signed APK on the GitHub release page. It has not been tried on a real running machine yet (see [section 3a](#3a-what-exists-today)).
+Kaan 0.5.1 is a prototype for Android phones. You install it from a signed APK on the GitHub release page. It has not been tried on a real running machine yet (see [section 3a](#3a-what-exists-today)).
 
-- **Release page:** https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.5.0 (version name 0.5.0, version code 4, published 20 Dec 2026 03:23 IST).
-- **File:** `app-release.apk`, 1,396,979 bytes: https://github.com/sairam0424/kaan-machine-health/releases/download/v0.5.0/app-release.apk. The release also carries `kaan-0.5.0-sha256.txt`.
+- **Release page:** https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.5.1 (version name 0.5.1, version code 5, published 20 Dec 2026 18:13 IST). The earlier release v0.5.0 (version code 4) stays available at https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.5.0.
+- **File:** `app-release.apk`, 1,446,131 bytes: https://github.com/sairam0424/kaan-machine-health/releases/download/v0.5.1/app-release.apk. The release also carries `kaan-0.5.1-sha256.txt`.
 - **Needs:** Android 8.0 (API 26) or newer, with an accelerometer and a microphone. A phone whose vibration sensor delivers less than about 95 Hz, or whose microphone records at less than 32 kHz, is told it is too slow for Kaan and cannot check machines.
 - **No account, no internet:** there is nothing to sign up for, and the app does not ask for the internet permission, so it cannot upload anything on its own (you can still share a check record as text yourself).
 - **Permissions, three that matter to you (and no internet):** the microphone, asked the first time a check (or a Field recording) is started, not when the app opens; high-rate sensors, a normal permission granted at install, without which Android 12 and newer limits the accelerometer to 200 Hz; and vibration, for the short buzz when a check starts and ends. The signed app also holds one internal permission of its own name (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, added by an AndroidX library), which only this app can use.
@@ -22,11 +22,13 @@ Kaan 0.5.0 is a prototype for Android phones. You install it from a signed APK o
 
 ### Check the file before you install it
 
-The SHA-256 of the 0.5.0 `app-release.apk` is:
+The SHA-256 of the 0.5.1 `app-release.apk` is:
 
 ```
-f856165249fd55deef25432900a825d5b24f9eb1c6cb34c3ab891cda32a35ab4
+d04a3b6e1edf01b79ac2320c6eb75e61ba5ab7009d8df76a20521fe10d89c313
 ```
+
+(The 0.5.0 file is a different file with its own SHA-256, given in the [CHANGELOG](CHANGELOG.md).)
 
 Compute it on the downloaded file and compare it character by character:
 
@@ -44,15 +46,34 @@ To see which key signed it, run `apksigner verify --print-certs app-release.apk`
 cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f
 ```
 
-0.3.0, 0.4.0 and 0.5.0 are all signed with this certificate. It is the project's own signing key, not one vouched for by a store, so it shows that a file comes from the same signer as the earlier releases, not who that signer is.
+0.3.0, 0.4.0, 0.5.0 and 0.5.1 are all signed with this certificate. It is the project's own signing key, not one vouched for by a store, so it shows that a file comes from the same signer as the earlier releases, not who that signer is.
 
 ### Install, or update over an older version
 
 1. Download `app-release.apk` on the phone, or copy it over from a computer.
 2. Open it. Android may ask you to allow installs from the app you opened it with (the browser or the file manager). From Android 8.0 this is a setting per app, and you can turn it off again afterwards.
-3. If 0.3.0 or 0.4.0 is already installed, install over it and do not uninstall first. All three versions use the same signing certificate and 0.5.0 has the highest version code (4, against 3 and 2), so Android treats it as an update and the machines saved on the phone are kept. We checked the upgrade from 0.4.0 to 0.5.0 on an emulator, and the saved machine was kept. A direct upgrade from 0.3.0 to 0.5.0, and an upgrade of the release file on a real phone, were not checked. A unit test covers loading a check record saved before the repeat rule existed. Uninstalling deletes the saved machines: they live only on the phone and backup is switched off.
+3. If 0.3.0, 0.4.0 or 0.5.0 is already installed, install over it and do not uninstall first. All four versions use the same signing certificate and 0.5.1 has the highest version code (5, against 4, 3 and 2), so Android treats it as an update and the machines saved on the phone are kept. 0.5.1 does not change how machines are saved. We checked the upgrade from 0.4.0 to 0.5.0 on an emulator, and the saved machine was kept. We also checked the upgrade from 0.5.0 to 0.5.1 on an emulator, and the saved machine was kept. A direct upgrade from 0.3.0, and any upgrade on a real phone, were not checked (the phone used for the smoke test had a debug build, which Android cannot update, so 0.5.1 was installed fresh there). A unit test covers loading a check record saved before the repeat rule existed. Uninstalling deletes the saved machines: they live only on the phone and backup is switched off.
+
+## What is new in 0.5.1 (20 Dec 2026)
+
+0.5.1 adds short, calm motion to the screens and fixes found in independent reviews of 0.5.0. Nothing that decides a result changed: the thresholds, the knock and frozen-sensor tests, the repeat rule and the evidence rule are as in 0.5.0, and Kaan still shows change from a machine's own normal, never a fault. The full list is in the [CHANGELOG](CHANGELOG.md).
+
+- **Motion.** Screens slide in the direction you move (a check and its result fade instead), the English / Hindi switch slides, the verdict shape settles in once on a fresh result, buttons and tappable cards shrink slightly while pressed, the countdown digit and the live meters move like a counter and a meter, and the trend chart and change bars draw in. When the phone has animations switched off, the app's own transitions are skipped and draw-ins start finished.
+- **A refused check while the normal is still being learned.** With only one or two normal checks on file, a new check that differs strongly is refused. The message now says an earlier check may be the odd one, and where the way out is: "Learn normal again" in the machine's menu.
+- **"Yesterday" follows the calendar.** A check from the day before today reads "yesterday" even when it was under 24 hours ago, and one from two dates back reads "2 days ago".
+- **Machine names stop at 40 characters.** The cut does not split an emoji or a letter from its vowel sign.
+- **A sensor that gives no readings** now ends with its own message, which also says nothing was saved, instead of "Something went wrong".
+- **Smaller changes.** The machine page returns to the top after the microphone prompt, so the permission card is in view. The machine screen shows the same evidence line as the result screen under a flagged check. About and limits has a card on why Kaan asks you to check again. The trend caption says a point above the solid line can still read "A little different". The notice dialog has a heading and an OK button in the chosen language.
+
+**What is not verified in 0.5.1:**
+
+- The motion and the new screens were checked on an emulator. On 20 Dec the signed 0.5.1 APK was installed fresh on one Realme 3 Pro (Android 11) and run through a short smoke test: the first-run pages, the sample machine, the English and Hindi switch, adding a machine, a 30-second check with the phone lying still (refused as expected, with the quiet-vibration hint shown while it recorded) and the notice box after leaving the app during a recording. It was not tried on a running machine, and nobody has judged how smooth the motion is on a phone.
+- No check has been recorded on a real running machine. 300 JVM tests pass on the release tree (core-dsp 95, domain 192, tools 13), and none of them runs a screen. Every decision value is still an initial value, not calibrated.
+- A TalkBack pass, and a re-test of an idle phone on a table (Realme 3 Pro), are still to do. The Hindi text, including the texts new in 0.5.1, has not been read by a native speaker.
 
 ## What is new in 0.5.0 (20 Dec 2026)
+
+0.5.1 includes everything in this section, which first shipped in 0.5.0 (still available as an earlier release); the numbers below are the 0.5.0 numbers.
 
 0.5.0 changes how a check is judged. It does not change what Kaan claims: it still shows change from a machine's own normal, never a fault. The constants are in Known limits under [section 3a](#3a-what-exists-today); this is the short list.
 
@@ -101,7 +122,7 @@ Small machines run India's livelihoods: borewell pumps, flour and rice mills, wo
 | Android app (Kotlin, Jetpack Compose): onboarding, a sample machine, guided 30-second check with live signal meters, result with what changed, history and trend chart, share, an About and limits screen, English / Hindi, light and dark | Placement guidance and per-placement baselines (today: one baseline per machine, "use the same spot") |
 | Field recording screen to record raw field data, and a laptop tool that analyses it with the same code | PDF export |
 | Knock, voice and frozen-sensor handling: disturbed stretches are left out of the average, and a recording with more than 30% disturbed stretches or more than 2% frozen readings is refused; "Clearly different" needs a flagged check before it; an evidence line on flagged checks | A test of whether a learned audio model beats the current detector, on real recordings |
-| 261 automated tests; 0.5.0 runs on an emulator, and earlier builds ran on one real phone (idle) | Calibration and validation on real machines (due before the final) |
+| 300 automated tests; 0.5.1 runs on an emulator and had a short smoke test on one real phone; earlier builds ran on that phone idle | Calibration and validation on real machines (due before the final) |
 
 Known limits, stated plainly:
 
@@ -109,7 +130,7 @@ Known limits, stated plainly:
 - **The knock, voice, frozen-sensor and repeat rules use initial values from other fields, not from running machines.** A stretch of 0.5 s (vibration) or 0.25 s (sound) counts as disturbed when its level differs from the median of the 21 stretches around it (itself included; shifted inward at the two ends so none is counted twice) by more than half of that median and by more than three robust standard deviations. A recording is refused when more than 30% of its stretches are disturbed, or fewer than half of its spectrum segments stay clean, or (when there is a signal) more than 2% of the vibration sits in runs of 8 or more samples in which all three accelerometer axes repeat one reading, or more than 2% of the audio sits in runs of 10 ms or more in which it repeats one value. A disturbance longer than about 10 stretches (5 s of vibration, 2.5 s of sound) is not flagged by this test; a strong one is caught only by the older steadiness test. All of these were checked on synthetic recordings only, and whether the frozen-sensor test can misfire on a phone with a coarser accelerometer is untested (the sensor's resolution is not recorded yet). In our own simulation of the decision rules (independent per-band scatter of 1 dB plus a flat placement shift of 3 dB that differs on every check, so a model and not a measurement; the simulation script is not kept in this repository, so these figures cannot be reproduced from it), a healthy machine with three baseline checks showed "Clearly different" on about 4.8% of single checks and about 1.8% with the repeat rule, and "a little different" or worse on about 23% of single checks and about 7% of two in a row. A hold that is wrong the same way every time defeats the rule. The trend chart plots the raw score, so a first strong change sits above the "clearly different" line under an "a little different" marker until a repeat confirms it. The per-axis energy share that the laptop tool prints is logged only; it does not affect any result.
 - **Nothing has been recorded on a real running machine yet.** The emulator has no real vibration or sound, so a successful check is covered by tests only. On a real phone (Realme 3 Pro, Android 11) we measured that the accelerometer delivers about 400 Hz, the 48 kHz microphone works, and an idle phone on a table shows a vibration floor of about 0.04 m/s². The vibration quality gate now uses that floor: while Kaan learns a machine's normal, a recording below 1.5x of it (0.06 m/s²) is rejected as too quiet (the app says "Kaan felt almost no vibration, about what the phone gives off lying still"), so a stopped machine cannot become "normal"; and a still phone is no longer told it "moved too much", because steadiness is not judged on sensor noise. The 0.04 and the 1.5 come from one phone at one sensor rate, and the 1.5 is a judgement, not a calibrated value; none of this says anything yet about a running machine. The other quality-gate values are placeholders as well: the minimum level when scoring a later check (0.003 m/s² for vibration, 0.002 of full scale for sound), the steadiness limit (the standard deviation of the one-second levels may be at most half of their mean) and the clipping limit (more than 0.1% of the sound samples at or near full scale refuses the check). The microphone has no learning floor of its own, only that placeholder minimum.
 - **The signal floor will differ on other phones.** A sensor roughly 1.6x noisier than the Realme's would let a stopped machine pass the learning gate, and a very quiet but running machine (a small fan) can be rejected as too quiet. The planned fix is a one-time idle calibration on each phone, not built yet. Scoring a later check keeps the lower gate on purpose, so a machine that was switched off is recorded. "No signal" appears only when the average band level falls by 15 dB or more in both vibration and sound. A smaller drop is scored like any other change: the first such check reads "A little different", and "Clearly different" only after a repeat. Which of these a switched-off machine produces on a real phone has not been tested (a stopped phone still has its own noise).
-- **The automated tests cover the signal and decision code, not the screens.** The 261 tests are JVM tests of the signal core, the decision logic, the wording and the laptop tool. The Compose screens, the permission flow, Back-button behaviour and the live "very little vibration" hint on a phone are checked by hand on a device and an emulator, not by an automated UI test. Screen-reader (TalkBack) behaviour has not been tested on a device yet. The live hint's timing and the sample-machine guard in the app controller have no automated test. All test recordings are synthetic or phone-noise; none is a real running machine.
+- **The automated tests cover the signal and decision code, not the screens.** The 300 tests are JVM tests of the signal core, the decision logic, the wording and the laptop tool. The Compose screens, the permission flow, Back-button behaviour and the live "very little vibration" hint on a phone are checked by hand on a device and an emulator, not by an automated UI test. Screen-reader (TalkBack) behaviour has not been tested on a device yet. The motion added in 0.5.1 has been seen on an emulator only, never on a real phone. The live hint's timing and the sample-machine guard in the app controller have no automated test. All test recordings are synthetic or phone-noise; none is a real running machine.
 - **The Hindi text has not been read by a native speaker.**
 - **A change can have many causes** (a different press, a neighbouring machine, load). Kaan says what changed, not why.
 
@@ -153,25 +174,25 @@ These choices come from published evidence we reviewed, not from assumption.
 | 2 | Baseline learning and drift scoring | Done on synthetic signals. v0.5.0 (20 Dec) added knock, voice and frozen-sensor handling and a rule that a first strong change waits for a repeat. Tested on a running fan, motor or washing machine: **not yet** |
 | 3 | Explanation templates, record page | Done. Nameplate scan and LLM wording: **not built** |
 | 4 | **Field test on at least 3 real pumps or mills.** Report results, including misses | **Not done.** As of 20 Dec 2026 no check has been recorded on a real running machine |
-| 5 | Polish, offline test, team video | UI polish shipped in v0.4.0 and the capture rules in v0.5.0 (20 Dec). A TalkBack pass and the idle-phone retest on the Realme 3 Pro are still to do. The app has no internet permission, so it cannot use a network. Team video and the other submission links are due 20 Dec 23:59 IST |
+| 5 | Polish, offline test, team video | UI polish shipped in v0.4.0, the capture rules in v0.5.0 and a motion pass with review fixes in v0.5.1 (all 20 Dec). A TalkBack pass and the idle-phone retest on the Realme 3 Pro are still to do. The app has no internet permission, so it cannot use a network. Team video and the other submission links are due 20 Dec 23:59 IST |
 
 Stack: Kotlin and Jetpack Compose. The signal core, domain logic and laptop tool are plain JVM modules, so the same code runs on the phone and on a laptop. (The first plan said React Native / Expo; it changed because high-rate sensing and raw audio capture are simpler and more predictable in native Android.)
 
-Releases so far, all signed with the same certificate (dates in IST): v0.3.0 (19 Dec), v0.4.0 (20 Dec, the two UI lines merged) and v0.5.0 (20 Dec, robust capture: knocks and voices left out of the average, frozen-sensor and dropout refusal, a first strong change shown as "A little different" until a repeat agrees, a low, medium or strong evidence line in English and Hindi). v0.5.0 was gated on 261 JVM tests (95 core-dsp, 153 domain, 13 tools) with no failures; there is no automated UI test.
+Releases so far, all signed with the same certificate (dates in IST): v0.3.0 (19 Dec), v0.4.0 (20 Dec, the two UI lines merged), v0.5.0 (20 Dec, robust capture: knocks and voices left out of the average, frozen-sensor and dropout refusal, a first strong change shown as "A little different" until a repeat agrees, a low, medium or strong evidence line in English and Hindi) and v0.5.1 (20 Dec, a motion pass and review fixes; the judging rules are unchanged). v0.5.0 was gated on 261 JVM tests (95 core-dsp, 153 domain, 13 tools) and v0.5.1 on 300 (95 core-dsp, 192 domain, 13 tools), each with no failures; there is no automated UI test.
 
 ## 7a. Build, test and run
 
-Built and tested in CI with JDK 21 (the code targets Java 17) and the Android SDK (platform 37, build-tools 36). Put `sdk.dir=<path>` in `local.properties` or set `ANDROID_HOME`. The app is versionName 0.5.0 (versionCode 4), with minSdk 26 (Android 8.0), targetSdk 36 and compileSdk 37; the build uses Gradle 9.3.1 (from the wrapper), Android Gradle Plugin 9.1.1 and Kotlin 2.2.10.
+Built and tested in CI with JDK 21 (the code targets Java 17) and the Android SDK (platform 37, build-tools 36). Put `sdk.dir=<path>` in `local.properties` or set `ANDROID_HOME`. The app is versionName 0.5.1 (versionCode 5), with minSdk 26 (Android 8.0), targetSdk 36 and compileSdk 37; the build uses Gradle 9.3.1 (from the wrapper), Android Gradle Plugin 9.1.1 and Kotlin 2.2.10.
 
 ```
-./gradlew :core-dsp:test :domain:test :tools:test   # 261 tests, no phone needed
+./gradlew :core-dsp:test :domain:test :tools:test   # 300 tests, no phone needed
 ./gradlew :app:assembleDebug                         # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :tools:run --args="analyze <capture-folder>"
 ./gradlew :tools:run --args="evaluate --baseline A --baseline B --baseline C <check-folders...>"
 ./gradlew :tools:run --args="scatter <healthy-folders...>"   # how much healthy repeats differ
 ```
 
-**Release build.** `./gradlew :app:assembleRelease` builds the release app with R8 code shrinking and resource shrinking on (`app/build.gradle.kts`). The signing key is never read from the repository. The build signs the release only when the environment variable `KAAN_KEYSTORE_FILE` is set, and then reads the key store password, key alias and key password from `KAAN_KEYSTORE_PASSWORD`, `KAAN_KEY_ALIAS` and `KAAN_KEY_PASSWORD`. Without `KAAN_KEYSTORE_FILE` the release app is produced unsigned and cannot be installed. A phone accepts an update only if it is signed with the same certificate as the installed copy; v0.3.0, v0.4.0 and v0.5.0 share one (SHA-256 `cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f`). The signed v0.5.0 `app-release.apk` on the GitHub release is 1,396,979 bytes with SHA-256 `f856165249fd55deef25432900a825d5b24f9eb1c6cb34c3ab891cda32a35ab4`; a checksum file, `kaan-0.5.0-sha256.txt`, is attached to the same release.
+**Release build.** `./gradlew :app:assembleRelease` builds the release app with R8 code shrinking and resource shrinking on (`app/build.gradle.kts`). The signing key is never read from the repository. The build signs the release only when the environment variable `KAAN_KEYSTORE_FILE` is set, and then reads the key store password, key alias and key password from `KAAN_KEYSTORE_PASSWORD`, `KAAN_KEY_ALIAS` and `KAAN_KEY_PASSWORD`. Without `KAAN_KEYSTORE_FILE` the release app is produced unsigned and cannot be installed. A phone accepts an update only if it is signed with the same certificate as the installed copy; v0.3.0, v0.4.0, v0.5.0 and v0.5.1 share one (SHA-256 `cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f`). The signed v0.5.1 `app-release.apk` on the GitHub release is 1,446,131 bytes with SHA-256 `d04a3b6e1edf01b79ac2320c6eb75e61ba5ab7009d8df76a20521fe10d89c313`; a checksum file, `kaan-0.5.1-sha256.txt`, is attached to the same release.
 
 Continuous integration (`.github/workflows/ci.yml`) runs the three test tasks above and `:app:assembleDebug` on every push to `main` and every pull request, on JDK 21; it does not build or sign a release.
 
