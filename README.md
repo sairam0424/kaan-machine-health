@@ -14,7 +14,7 @@
 Kaan 0.5.1 is a prototype for Android phones. You install it from a signed APK on the GitHub release page. It has not been tried on a real running machine yet (see [section 3a](#3a-what-exists-today)).
 
 - **Release page:** https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.5.1 (version name 0.5.1, version code 5, published @@PUBLISHED_IST@@). The earlier release v0.5.0 (version code 4) stays available at https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.5.0.
-- **File:** `app-release.apk`, @@APK_BYTES@@ bytes: https://github.com/sairam0424/kaan-machine-health/releases/download/v0.5.1/app-release.apk. The release also carries `kaan-0.5.1-sha256.txt`.
+- **File:** `app-release.apk`, 1,446,131 bytes: https://github.com/sairam0424/kaan-machine-health/releases/download/v0.5.1/app-release.apk. The release also carries `kaan-0.5.1-sha256.txt`.
 - **Needs:** Android 8.0 (API 26) or newer, with an accelerometer and a microphone. A phone whose vibration sensor delivers less than about 95 Hz, or whose microphone records at less than 32 kHz, is told it is too slow for Kaan and cannot check machines.
 - **No account, no internet:** there is nothing to sign up for, and the app does not ask for the internet permission, so it cannot upload anything on its own (you can still share a check record as text yourself).
 - **Permissions, three that matter to you (and no internet):** the microphone, asked the first time a check (or a Field recording) is started, not when the app opens; high-rate sensors, a normal permission granted at install, without which Android 12 and newer limits the accelerometer to 200 Hz; and vibration, for the short buzz when a check starts and ends. The signed app also holds one internal permission of its own name (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, added by an AndroidX library), which only this app can use.
@@ -25,7 +25,7 @@ Kaan 0.5.1 is a prototype for Android phones. You install it from a signed APK o
 The SHA-256 of the 0.5.1 `app-release.apk` is:
 
 ```
-@@APK_SHA256@@
+d04a3b6e1edf01b79ac2320c6eb75e61ba5ab7009d8df76a20521fe10d89c313
 ```
 
 (The 0.5.0 file is a different file with its own SHA-256, given in the [CHANGELOG](CHANGELOG.md).)
@@ -61,7 +61,7 @@ cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f
 - **Motion.** Screens slide in the direction you move (a check and its result fade instead), the English / Hindi switch slides, the verdict shape settles in once on a fresh result, buttons and tappable cards shrink slightly while pressed, the countdown digit and the live meters move like a counter and a meter, and the trend chart and change bars draw in. When the phone has animations switched off, the app's own transitions are skipped and draw-ins start finished.
 - **A refused check while the normal is still being learned.** With only one or two normal checks on file, a new check that differs strongly is refused. The message now says an earlier check may be the odd one, and where the way out is: "Learn normal again" in the machine's menu.
 - **"Yesterday" follows the calendar.** A check from the day before today reads "yesterday" even when it was under 24 hours ago, and one from two dates back reads "2 days ago".
-- **Machine names stop at 40 characters.** The cut never splits an emoji or a letter from its vowel sign.
+- **Machine names stop at 40 characters.** The cut does not split an emoji or a letter from its vowel sign.
 - **A sensor that gives no readings** now ends with its own message, which also says nothing was saved, instead of "Something went wrong".
 - **Smaller changes.** The machine page returns to the top after the microphone prompt, so the permission card is in view. The machine screen shows the same evidence line as the result screen under a flagged check. About and limits has a card on why Kaan asks you to check again. The trend caption says a point above the solid line can still read "A little different". The notice dialog has a heading and an OK button in the chosen language.
 
@@ -192,7 +192,7 @@ Built and tested in CI with JDK 21 (the code targets Java 17) and the Android SD
 ./gradlew :tools:run --args="scatter <healthy-folders...>"   # how much healthy repeats differ
 ```
 
-**Release build.** `./gradlew :app:assembleRelease` builds the release app with R8 code shrinking and resource shrinking on (`app/build.gradle.kts`). The signing key is never read from the repository. The build signs the release only when the environment variable `KAAN_KEYSTORE_FILE` is set, and then reads the key store password, key alias and key password from `KAAN_KEYSTORE_PASSWORD`, `KAAN_KEY_ALIAS` and `KAAN_KEY_PASSWORD`. Without `KAAN_KEYSTORE_FILE` the release app is produced unsigned and cannot be installed. A phone accepts an update only if it is signed with the same certificate as the installed copy; v0.3.0, v0.4.0, v0.5.0 and v0.5.1 share one (SHA-256 `cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f`). The signed v0.5.1 `app-release.apk` on the GitHub release is @@APK_BYTES@@ bytes with SHA-256 `@@APK_SHA256@@`; a checksum file, `kaan-0.5.1-sha256.txt`, is attached to the same release.
+**Release build.** `./gradlew :app:assembleRelease` builds the release app with R8 code shrinking and resource shrinking on (`app/build.gradle.kts`). The signing key is never read from the repository. The build signs the release only when the environment variable `KAAN_KEYSTORE_FILE` is set, and then reads the key store password, key alias and key password from `KAAN_KEYSTORE_PASSWORD`, `KAAN_KEY_ALIAS` and `KAAN_KEY_PASSWORD`. Without `KAAN_KEYSTORE_FILE` the release app is produced unsigned and cannot be installed. A phone accepts an update only if it is signed with the same certificate as the installed copy; v0.3.0, v0.4.0, v0.5.0 and v0.5.1 share one (SHA-256 `cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f`). The signed v0.5.1 `app-release.apk` on the GitHub release is 1,446,131 bytes with SHA-256 `d04a3b6e1edf01b79ac2320c6eb75e61ba5ab7009d8df76a20521fe10d89c313`; a checksum file, `kaan-0.5.1-sha256.txt`, is attached to the same release.
 
 Continuous integration (`.github/workflows/ci.yml`) runs the three test tasks above and `:app:assembleDebug` on every push to `main` and every pull request, on JDK 21; it does not build or sign a release.
 
