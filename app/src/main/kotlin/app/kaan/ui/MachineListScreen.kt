@@ -61,6 +61,7 @@ import app.kaan.domain.Language
 import app.kaan.domain.HomeSummary
 import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
+import app.kaan.domain.MachineNames
 import app.kaan.ui.components.Chevron
 import app.kaan.ui.components.ExampleChip
 import app.kaan.ui.components.KCard
@@ -83,11 +84,11 @@ private val CHOICE_TICK_INSET = 4.dp
 private val CHOICE_LABEL_PADDING = 8.dp
 private val STEP_CIRCLE_MIN_SIZE = 40.dp
 
-/** The longest machine name the field takes, so a pasted paragraph cannot flood the list, the machine heading or a shared record. */
-private const val MAX_NAME_CHARS = 40
-
-/** A name wraps to this many lines on a list card and then ends in an ellipsis; a screen reader still reads all of it. */
-private const val NAME_MAX_LINES = 2
+/**
+ * A name wraps to this many lines on a list card and then ends in an ellipsis; a screen reader still reads all of it.
+ * Three lines, not two, so at a large text size two names that differ only at the end (a trailing number) still look different.
+ */
+private const val NAME_MAX_LINES = 3
 
 /**
  * Entrance order, top to bottom. With machines, the summary is first and each card follows it by its place in the
@@ -466,46 +467,47 @@ private fun AddMachineDialog(lang: Language, onDismiss: () -> Unit, onAdd: (Stri
 }
 
 /**
- * Cuts typed or pasted text to [MAX_NAME_CHARS] characters. A cut that would leave half of an emoji (a lone high
- * surrogate) drops that half too, so the saved name is always valid text.
+ * The line under the name field: what turns Add on while it is empty, and why typing has stopped once the name has
+ * reached the limit or the limit just cut something off ([wasCut]; the cut can leave the name shorter than the limit,
+ * because it never splits a letter). Null otherwise. The Hindi line gives no number: the limit counts characters, and
+ * every vowel sign counts as one, so it is not a number of the letters a reader sees.
  */
-internal fun capMachineName(raw: String): String {
-    val capped = raw.take(MAX_NAME_CHARS)
-    return if (capped.isNotEmpty() && capped.last().isHighSurrogate()) capped.dropLast(1) else capped
-}
-
-/** The line under the name field: what turns Add on while it is empty, and why typing has stopped once the name is full. Null otherwise. */
-private fun nameHint(lang: Language, name: String): String? = when {
+private fun nameHint(lang: Language, name: String, wasCut: Boolean): String? = when {
     // A greyed-out Add with no reason is a dead end: say what turns it on.
     name.isBlank() -> Ui.t(lang, "Type a name to turn on Add.", "जोड़ें चालू करने के लिए नाम लिखें।")
-    name.length >= MAX_NAME_CHARS -> Ui.t(
+    wasCut || name.length >= MachineNames.MAX_CHARS -> Ui.t(
         lang,
-        "A name can have up to $MAX_NAME_CHARS characters.",
-        "नाम में ज़्यादा से ज़्यादा $MAX_NAME_CHARS अक्षर हो सकते हैं।",
+        "A name can have up to ${MachineNames.MAX_CHARS} characters.",
+        "नाम इससे लंबा नहीं हो सकता।",
     )
     else -> null
 }
 
 /**
- * The name field: each word starts with a capital, and the name stops at [MAX_NAME_CHARS] characters. The keyboard's
- * Done key only closes the keyboard (it clears focus); it never adds the machine, because a user who taps Done to put
- * the keyboard away has not chosen a type yet. The Add button is the only way to submit.
+ * The name field: each word starts with a capital, and the name stops at [MachineNames.MAX_CHARS] characters, cut on a
+ * letter boundary by [MachineNames.cut]. The keyboard's Done key only closes the keyboard (it clears focus); it never
+ * adds the machine, because a user who taps Done to put the keyboard away has not chosen a type yet. The Add button is
+ * the only way to submit.
  */
 @Composable
 private fun NameField(lang: Language, name: String, onChange: (String) -> Unit) {
     // Read here, inside the dialog's own composition, so it is the dialog window's focus manager.
     val focusManager = LocalFocusManager.current
-    val hint = nameHint(lang, name)
+    // True when the last edit was cut short, so the limit line also shows when a key press was refused but the name is under the limit.
+    var wasCut by remember { mutableStateOf(false) }
+    val hint = nameHint(lang, name, wasCut)
     OutlinedTextField(
         value = name,
-        onValueChange = { typed -> onChange(capMachineName(typed)) },
+        onValueChange = { typed ->
+            val kept = MachineNames.cut(typed, MachineNames.MAX_CHARS)
+            wasCut = kept != typed
+            onChange(kept)
+        },
         label = { Text(Ui.t(lang, "Name", "नाम")) },
         placeholder = { Text(Ui.t(lang, "for example, Borewell pump", "जैसे, बोरवेल पंप")) },
-        supportingText = if (hint != null) {
-            { Text(hint) }
-        } else {
-            null
-        },
+        // Always one line tall (a blank line when there is no hint), so the dialog does not resize as the hint comes and goes.
+        // It is a polite live region: when the limit stops the typing, a screen reader says why.
+        supportingText = { Text(hint ?: " ", modifier = Modifier.announce()) },
         textStyle = MaterialTheme.typography.bodyLarge,
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.Words),

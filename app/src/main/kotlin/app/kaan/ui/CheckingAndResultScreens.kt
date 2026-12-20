@@ -705,8 +705,12 @@ private fun MoreDetails(lines: List<String>, lang: Language) {
 private fun channelPrefix(problem: Problem, lang: Language): String =
     problem.channel?.let { Explainer.channelName(it, lang) + ": " }.orEmpty()
 
-private fun problemLine(problem: Problem, lang: Language): String =
-    channelPrefix(problem, lang) + Explainer.problemText(problem.code, lang, problem.channel)
+/**
+ * One problem as a line under "More details". [earlierChecks] is how many normal checks the machine had before this
+ * one: it reaches every problem, so each INCONSISTENT_BASELINE line says the same thing as the headline.
+ */
+private fun problemLine(problem: Problem, lang: Language, earlierChecks: Int = 0): String =
+    channelPrefix(problem, lang) + Explainer.problemText(problem.code, lang, problem.channel, earlierChecks)
 
 /** What a rejected check shows: the headline, the one instruction under it (if any), and the rest for "More details". */
 private data class RejectedText(val headline: String, val instruction: String?, val details: List<String>)
@@ -723,12 +727,12 @@ private fun rejectedText(problems: List<Problem>, lang: Language, earlierChecks:
     val first = problems.firstOrNull() ?: return RejectedText(generic, null, emptyList())
     val sentences = splitSentences(Explainer.problemText(first.code, lang, first.channel, earlierChecks))
     val lead = sentences.firstOrNull()?.takeIf { wordCount(it) <= HEADLINE_MAX_WORDS }
-        ?: return RejectedText(generic, null, problems.map { problemLine(it, lang) })
+        ?: return RejectedText(generic, null, problems.map { problemLine(it, lang, earlierChecks) })
     val instruction = sentences.getOrNull(1)?.takeIf { wordCount(it) <= INSTRUCTION_MAX_WORDS }
     val remaining = sentences.drop(if (instruction == null) 1 else 2).joinToString(" ")
     val prefix = channelPrefix(first, lang)
     val firstDetails = if (remaining.isEmpty()) emptyList() else listOf(prefix + remaining)
-    val others = problems.drop(1).map { problemLine(it, lang) }
+    val others = problems.drop(1).map { problemLine(it, lang, earlierChecks) }
     return RejectedText(prefix + lead, instruction, firstDetails + others)
 }
 

@@ -11,7 +11,8 @@ import kotlin.test.assertTrue
 /**
  * ENG-1 of the v0.5.0 review: one odd first baseline check made every later normal check be refused, and the message told
  * the user to press in the same spot, blaming the new check. While the baseline holds only one or two checks the text now
- * also says an earlier check may have been the odd one and that "Learn normal again" starts over. The detection is unchanged.
+ * also says an earlier check may be the odd one and that "Learn normal again" (in the machine's menu) starts over. The
+ * detection is unchanged.
  */
 class EarlyBaselineRefusalTextTest {
 
@@ -47,15 +48,14 @@ class EarlyBaselineRefusalTextTest {
         for (count in 1..2) {
             val en = Explainer.problemText(code, Language.EN, earlierChecks = count)
             assertNotEquals(Explainer.problemText(code, Language.EN), en)
-            assertTrue(en.contains("An earlier check may have been the odd one"), en)
-            assertTrue(en.contains("start over with \"Learn normal again\""), en)
+            assertTrue(en.contains("An earlier check may be the odd one"), en)
+            assertTrue(en.contains("choose \"Learn normal again\""), en)
             assertTrue(en.contains("same spot"), "the old advice to press in the same spot stays: $en")
 
             val hi = Explainer.problemText(code, Language.HI, earlierChecks = count)
             assertNotEquals(Explainer.problemText(code, Language.HI), hi)
             assertTrue(hi.contains("पहले की कोई जाँच अलग रही हो"), hi)
-            assertTrue(hi.contains("\"सामान्य स्थिति फिर से सिखाएँ\""), hi)
-            assertTrue(hi.contains("दोबारा शुरू करें"), hi)
+            assertTrue(hi.contains("\"सामान्य स्थिति फिर से सिखाएँ\" चुनें"), hi)
             assertTrue(hi.contains("उसी जगह"), "the old advice to press in the same spot stays: $hi")
         }
     }
@@ -64,11 +64,31 @@ class EarlyBaselineRefusalTextTest {
     fun theWayOutIsTheSecondSentenceSoTheResultCardShowsItUnderTheHeadlineWithinItsWordLimits() {
         for (lang in Language.entries) {
             val parts = sentences(Explainer.problemText(code, lang, earlierChecks = 1))
+            assertEquals(3, parts.size, "headline, way out and the old advice: $parts")
             assertTrue(words(parts[0]) <= 25, "headline too long: ${parts[0]}")
             assertTrue(words(parts[1]) <= 20, "instruction too long: ${parts[1]}")
             val startOver = if (lang == Language.EN) "Learn normal again" else "सिखाएँ"
             assertTrue(parts[1].contains(startOver), "the way out must be the instruction: ${parts[1]}")
         }
+    }
+
+    @Test
+    fun theWayOutSaysWhereItIsBecauseTheResultScreenHasNoSuchButton() {
+        // "Learn normal again" is in the machine's menu, not among the result card's buttons.
+        val en = sentences(Explainer.problemText(code, Language.EN, earlierChecks = 1))[1]
+        assertTrue(en.contains("in the machine's menu"), en)
+        val hi = sentences(Explainer.problemText(code, Language.HI, earlierChecks = 1))[1]
+        assertTrue(hi.contains("मशीन के मेनू में"), hi)
+    }
+
+    @Test
+    fun theThirdSentenceStandsAloneBecauseTheCardMovesItUnderMoreDetails() {
+        val en = sentences(Explainer.problemText(code, Language.EN, earlierChecks = 1))[2]
+        assertFalse(en.startsWith("Or "), en)
+        assertTrue(en.startsWith("You can also press the phone in the same spot"), en)
+        val hi = sentences(Explainer.problemText(code, Language.HI, earlierChecks = 1))[2]
+        assertFalse(hi.startsWith("या "), hi)
+        assertTrue(hi.contains("उसी जगह"), hi)
     }
 
     @Test

@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.kaan.AppController
@@ -66,6 +67,9 @@ import app.kaan.ui.theme.StatusGlyph
 
 /** The history list is drawn in a plain column, so it shows only the newest rows. */
 private const val HISTORY_ROWS = 30
+
+/** The machine heading wraps to this many lines and then ends in an ellipsis, so a very long saved name cannot fill the screen. */
+private const val NAME_HEADING_MAX_LINES = 3
 
 /** The newest rows rise in one after another; the fifth row and every row after it rise together. */
 
@@ -157,8 +161,16 @@ fun MachineScreen(c: AppController, machineId: String) {
         },
     ) {
         // The name is content, not top-bar text, so a long name wraps instead of being cut off by the language switch.
+        // It stops at NAME_HEADING_MAX_LINES lines: a name saved before the length limit existed cannot take the whole screen
+        // (a screen reader still reads all of it).
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(Ui.machineName(machine, lang), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+            Text(
+                Ui.machineName(machine, lang),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = NAME_HEADING_MAX_LINES,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 Ui.kindName(machine.kind, lang),
                 style = MaterialTheme.typography.bodyMedium,

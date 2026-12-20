@@ -95,8 +95,8 @@ enum class FailureReason(val en: String, val hi: String) {
         "फ़ोन का कंपन सेंसर चालू नहीं हो सका। अगर फ़ोन की सेटिंग में सेंसर बंद हैं तो उन्हें चालू करें, फिर कोशिश करें।",
     ),
     SENSOR_SILENT(
-        "The phone's vibration sensor started but gave no readings. Close other apps that use sensors or restart the phone, then try again.",
-        "फ़ोन का कंपन सेंसर चालू तो हुआ, पर उससे कोई माप नहीं मिला। सेंसर इस्तेमाल करने वाले दूसरे ऐप बंद करें या फ़ोन को बंद करके फिर चालू करें, फिर कोशिश करें।",
+        "The phone's vibration sensor started but gave no readings. Nothing was saved. Close other apps that use sensors or restart the phone, then try again.",
+        "फ़ोन का कंपन सेंसर चालू तो हुआ, पर उससे कोई माप नहीं मिला। कुछ भी सहेजा नहीं गया। सेंसर इस्तेमाल करने वाले दूसरे ऐप बंद करें या फ़ोन को बंद करके फिर चालू करें, फिर कोशिश करें।",
     ),
     MIC_DID_NOT_START(
         "The microphone did not start. Close any call or other app that is using it, then try again.",
@@ -258,7 +258,7 @@ class AppController(private val context: Context) {
     fun addMachine(name: String, kind: MachineKind): Machine? {
         val machine = Machine(
             id = UUID.randomUUID().toString(),
-            name = MachineNames.capped(name, MAX_NAME_CHARS).ifEmpty { defaultMachineName(kind) },
+            name = MachineNames.capped(name, MachineNames.MAX_CHARS).ifEmpty { defaultMachineName(kind) },
             kind = kind,
             createdAtEpochMs = System.currentTimeMillis(),
         )
@@ -502,9 +502,10 @@ class AppController(private val context: Context) {
      */
     private fun failureReasonOf(error: Exception): FailureReason {
         // A recording with fewer than two accelerometer readings (the sensor registered but sent nothing) is refused by
-        // the domain with an IllegalArgumentException. Its text also contains NO_MOTION_SENSOR_MARK, so it is told apart
-        // first: the sensor exists, it only gave nothing, and trying again after closing other apps can help.
-        if (error is IllegalArgumentException && error.message.orEmpty().contains(NO_MOTION_SAMPLES_MARK)) {
+        // the domain with an IllegalArgumentException whose message is CaptureFiles.NO_MOTION_SAMPLES_MESSAGE. The
+        // sensor exists, it only gave nothing, and trying again after closing other apps can help. The setup marks
+        // below are read from an IllegalStateException only, so this refusal is never taken for a missing sensor.
+        if (error is IllegalArgumentException && error.message.orEmpty().contains(CaptureFiles.NO_MOTION_SAMPLES_MESSAGE)) {
             return FailureReason.SENSOR_SILENT
         }
         val text = if (error is IllegalStateException) error.message.orEmpty() else ""
@@ -591,8 +592,6 @@ class AppController(private val context: Context) {
         /** Longer than a check's: in the field the phone must be carried to and set on the machine. */
         const val LAB_PRE_ROLL_SECONDS = 5
 
-        /** The longest machine name that is saved: a longer one (for example pasted) is cut to this, see [MachineNames.capped]. */
-        const val MAX_NAME_CHARS = 40
         private const val TAG = "Kaan"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_ONBOARDED = "onboarded"
@@ -600,9 +599,6 @@ class AppController(private val context: Context) {
 
         // Fragments of the messages ScanSession throws when a scan cannot even start.
         private const val NO_MOTION_SENSOR_MARK = "no accelerometer"
-
-        // The wording of CaptureFiles.toRecordingInput's refusal of an empty recording (pinned by NoMotionSamplesFailureTest).
-        private const val NO_MOTION_SAMPLES_MARK = "no accelerometer samples"
         private const val MOTION_SENSOR_START_MARK = "start the accelerometer"
         private const val MICROPHONE_STOPPED_MARK = "stopped during the recording"
         private const val MICROPHONE_MARK = "microphone"

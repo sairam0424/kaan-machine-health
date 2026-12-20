@@ -60,6 +60,13 @@ object CaptureFiles {
     /** The longest label kept in a folder name, so a long typed label cannot make the save fail after a finished recording. */
     const val MAX_LABEL_CHARS = 40
 
+    /**
+     * The message of the IllegalArgumentException [toRecordingInput] throws for a recording with fewer than two
+     * accelerometer readings (the sensor was there but sent nothing). The app tells this refusal from every other
+     * failure by this text, so the thrower and the reader share this one constant and cannot drift apart.
+     */
+    const val NO_MOTION_SAMPLES_MESSAGE = "the capture has no accelerometer samples"
+
     /** The folder name for a recording: the time stamp, then the label reduced to letters, digits, '_' and '-'. */
     fun folderName(stamp: String, label: String): String {
         val safeLabel = label.trim().ifEmpty { "capture" }.replace(Regex("[^A-Za-z0-9_-]+"), "_").take(MAX_LABEL_CHARS)
@@ -144,7 +151,7 @@ object CaptureFiles {
 
     /** Plain arrays for [CheckEngine]: seconds since the first sample, and PCM scaled to [-1, 1]. */
     fun toRecordingInput(data: CaptureData): RecordingInput {
-        require(data.tNs.size >= 2) { "the capture has no accelerometer samples" }
+        require(data.tNs.size >= 2) { NO_MOTION_SAMPLES_MESSAGE }
         val t0 = data.tNs[0]
         return RecordingInput(
             tSeconds = DoubleArray(data.tNs.size) { (data.tNs[it] - t0) / 1e9 },

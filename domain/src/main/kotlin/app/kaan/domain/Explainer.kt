@@ -215,11 +215,13 @@ object Explainer {
 
     /**
      * The refusal while the baseline holds only one or two checks. The second sentence is the one the result card
-     * shows under its headline, so it carries the way out; the old advice (press in the same spot) follows it.
+     * shows under its headline (at most 20 words), so it carries the way out and says where it is: the result card has
+     * no such button, "Learn normal again" is in the machine's menu. The third sentence stands on its own because the
+     * card moves it under "More details", away from the instruction; it is the old advice (press in the same spot).
      */
     private fun earlyInconsistentBaselineText(lang: Language): String = t(lang,
-        "This check is very different from the earlier normal checks. An earlier check may have been the odd one, so you can start over with \"Learn normal again\". Or press the phone in the same spot with the machine running normally and try again.",
-        "यह जाँच पहले की सामान्य जाँचों से बहुत अलग है। हो सकता है पहले की कोई जाँच अलग रही हो; \"सामान्य स्थिति फिर से सिखाएँ\" चुनकर दोबारा शुरू करें। या मशीन के सामान्य चलते समय फ़ोन को उसी जगह दबाकर फिर कोशिश करें।")
+        "This check is very different from the earlier normal checks. An earlier check may be the odd one: in the machine's menu, choose \"Learn normal again\". You can also press the phone in the same spot with the machine running normally and try again.",
+        "यह जाँच पहले की सामान्य जाँचों से बहुत अलग है। शायद पहले की कोई जाँच अलग रही हो: मशीन के मेनू में \"सामान्य स्थिति फिर से सिखाएँ\" चुनें। आप मशीन के सामान्य चलते समय फ़ोन को उसी जगह दबाकर भी फिर कोशिश कर सकते हैं।")
 
     private fun genericProblemText(code: ProblemCode, lang: Language): String = when (code) {
         ProblemCode.TOO_SHORT -> t(lang,
@@ -257,7 +259,10 @@ object Explainer {
     /** Lines for a one-page check record: the machine, today's result, recent history. */
     fun reportLines(machine: Machine, record: CheckRecord?, lang: Language, zone: ZoneId): List<String> {
         val lines = ArrayList<String>()
-        lines += t(lang, "Machine check record: ${machine.name}", "मशीन की जाँच का रिकॉर्ड: ${machine.name}")
+        // A name saved before the length limit can be hundreds of characters: cut it so it cannot flood the shared record.
+        // A blank name is left as it is (the cap would make it empty).
+        val name = MachineNames.capped(machine.name, MachineNames.MAX_CHARS).ifEmpty { machine.name }
+        lines += t(lang, "Machine check record: $name", "मशीन की जाँच का रिकॉर्ड: $name")
         machine.nameplate?.let { np ->
             val parts = listOfNotNull(np.make, np.power, np.rpm?.let { "$it rpm" })
             if (parts.isNotEmpty()) lines += parts.joinToString(", ")
