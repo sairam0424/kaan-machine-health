@@ -14,7 +14,7 @@ Nothing yet.
 
 The capture engine now leaves knocks and voices out of the average, refuses recordings with a frozen sensor or dropped audio, asks for a repeat before it says "Clearly different", and says how much evidence a flagged check has.
 
-- Version 0.5.0 (versionCode 4). Android 8.0 or newer (minSdk 26, targetSdk 36). Permissions: microphone, high-rate sensors and vibrate. No internet permission.
+- Version 0.5.0 (versionCode 4). Android 8.0 or newer (minSdk 26, targetSdk 36). Permissions: microphone, high-rate sensors and vibrate (the signed app also holds one internal permission of its own name that no other app can hold). No internet permission.
 - Signed APK SHA-256: `f856165249fd55deef25432900a825d5b24f9eb1c6cb34c3ab891cda32a35ab4`. Signing certificate SHA-256: `cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f` (the same key as 0.3.0 and 0.4.0). Built from `main` at 9103d6f.
 - 261 automated JVM tests, 0 failures (signal core 95, decision logic and wording 153, laptop tool 13). The screens have no automated UI tests; they were checked by hand on an emulator.
 
