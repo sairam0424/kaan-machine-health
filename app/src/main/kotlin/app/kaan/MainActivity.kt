@@ -217,12 +217,15 @@ private fun livePhase(c: AppController, slot: Screen.Checking): CheckPhase =
 /** Which way the user moved through the flow; decides which side the new screen arrives from. */
 private enum class TravelDirection { Forward, Back, Stay }
 
-/** How deep a screen sits in the flow: the list, then a machine (or the lab, or About), then a check, then its result. */
+/**
+ * How deep a screen sits in the flow: the list, then a machine (or the lab, or About), then a check. A check
+ * and its result share a depth: the answer arrives where the recording was (it fades through, it does not slide),
+ * and "Check again" from a result is not a step backwards.
+ */
 private fun screenDepth(screen: Screen): Int = when (screen) {
     Screen.MachineList -> 0
     is Screen.MachineDetail, Screen.Lab, Screen.About -> 1
-    is Screen.Checking -> 2
-    is Screen.Result -> 3
+    is Screen.Checking, is Screen.Result -> 2
 }
 
 private fun travelDirection(from: Screen?, to: Screen?): TravelDirection {
@@ -257,7 +260,8 @@ private fun screenTransition(direction: TravelDirection, reduceMotion: Boolean, 
         TravelDirection.Back -> slideInFrom(-towardsEndPx) + appear
         TravelDirection.Stay -> appear
     }
-    val leave = fadeOut(animationSpec = tween(Motion.EXIT_MS, easing = Motion.Exit))
+    // The leaving screen goes quickly (an ease-out fade), so the arriving screen is not read over a ghost of it.
+    val leave = fadeOut(animationSpec = tween(Motion.EXIT_MS, easing = Motion.Settle))
     return ContentTransform(enter, leave, sizeTransform = SCREEN_SIZE_TRANSFORM)
 }
 

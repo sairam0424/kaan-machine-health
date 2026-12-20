@@ -89,7 +89,7 @@ private val DASH_ON = 6.dp
 private val DASH_OFF = 4.dp
 
 /** The line sweeps in from the left over this long. */
-private const val LINE_DRAW_MS = 600
+private const val LINE_DRAW_MS = Motion.SLOW_MS
 
 /** A status shape pops in from this share of its size, and the selection ring grows in from this share of its radius. */
 private const val POP_START_SCALE = 0.6f

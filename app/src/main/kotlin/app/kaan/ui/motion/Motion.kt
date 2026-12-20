@@ -35,7 +35,8 @@ import androidx.compose.ui.unit.dp
  * Rules the numbers come from: things that open or appear take longer than things that close; a close is never
  * delayed; a press answers within 80 ms; list entrances step by 40 ms and stop adding delay after 240 ms in
  * total; only transform and opacity animate (no layout properties) except where a container changes size.
- * No looping animation anywhere: motion explains a change, it never decorates a still screen.
+ * Nothing of ours loops: motion explains a change, it never decorates a still screen (the only loop left is
+ * Material's own spinner while a recording is being analysed, a real wait).
  */
 object Motion {
     const val PRESS_IN_MS = 80

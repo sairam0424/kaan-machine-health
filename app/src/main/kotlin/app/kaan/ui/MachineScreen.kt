@@ -59,7 +59,6 @@ import app.kaan.ui.components.StepDots
 import app.kaan.ui.components.TextAction
 import app.kaan.ui.motion.LocalReduceMotion
 import app.kaan.ui.motion.Motion
-import app.kaan.ui.motion.enterRise
 import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.StatusGlyph
 
@@ -67,7 +66,6 @@ import app.kaan.ui.theme.StatusGlyph
 private const val HISTORY_ROWS = 30
 
 /** The newest rows rise in one after another; the fifth row and every row after it rise together. */
-private const val HISTORY_RISE_LAST_INDEX = 4
 
 /**
  * Shows [content] while [visible]. It opens and fades in over [Motion.ENTER_MS] and closes the same way over
@@ -168,7 +166,10 @@ fun MachineScreen(c: AppController, machineId: String) {
 
         // The learning card opens when "Learn normal again" starts over; the result takes its place with no entrance of its own.
         Appearing(visible = !machine.baselineComplete) { LearningCard(machine, lang) }
-        if (machine.baselineComplete) LatestResult(machine, lang)
+        // Both cards use the same opening and closing, so 'Learn normal again' swaps them without the page below jumping.
+        Appearing(visible = machine.baselineComplete) {
+            Column(verticalArrangement = Arrangement.spacedBy(Dimens.gap)) { LatestResult(machine, lang) }
+        }
 
         if (machine.checks.size >= 2) {
             SectionTitle(Ui.t(lang, "Trend", "रुझान"))
@@ -421,14 +422,17 @@ private fun LatestResult(machine: Machine, lang: Language) {
         return
     }
     val ago = Ui.ago(last.atEpochMs, lang)
+    // The verdict reveal belongs to a fresh answer (the result screen); a machine screen the user comes back to
+    // shows the same answer without replaying it.
     StatusHero(
         status = last.status,
         lang = lang,
         detail = Ui.t(lang, "Checked $ago", "$ago जाँची गई"),
+        reveal = false,
     )
     if (last.status == CheckStatus.WATCH || last.status == CheckStatus.CHANGED) {
         SectionTitle(Ui.t(lang, "What changed", "क्या बदला"))
-        KCard { ChangeBars(last.notes, lang) }
+        KCard { ChangeBars(last.notes, lang, animate = false) }
         Text(
             Explainer.footer(lang),
             style = MaterialTheme.typography.bodyMedium,
@@ -455,22 +459,17 @@ private fun PermissionNeeded(lang: Language, onOpenSettings: () -> Unit) {
 private fun History(machine: Machine, lang: Language) {
     SectionTitle(Ui.t(lang, "History", "इतिहास"))
     KCard {
-        machine.checks.takeLast(HISTORY_ROWS).reversed().forEachIndexed { index, r ->
-            // key(time): when a check is added the old rows shift down with their own state, so only the new row rises in.
-            key(r.atEpochMs) {
-                // One item per check (word and date together), so 30 rows are 30 swipes and not 60.
-                Row(
-                    modifier = Modifier
-                        .enterRise(index = minOf(index, HISTORY_RISE_LAST_INDEX), key = r.atEpochMs)
-                        .fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 2.dp).mergedRow(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    StatusGlyph(r.status, size = 26.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(Explainer.shortStatusLabel(r.status, lang), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                        Text(Ui.dateTime(r.atEpochMs, lang), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+        machine.checks.takeLast(HISTORY_ROWS).reversed().forEach { r ->
+            // One item per check (word and date together), so 30 rows are 30 swipes and not 60.
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 2.dp).mergedRow(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusGlyph(r.status, size = 26.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(Explainer.shortStatusLabel(r.status, lang), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    Text(Ui.dateTime(r.atEpochMs, lang), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

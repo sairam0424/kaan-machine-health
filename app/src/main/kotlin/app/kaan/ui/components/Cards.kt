@@ -155,7 +155,7 @@ fun StatusPill(status: CheckStatus, lang: Language, modifier: Modifier = Modifie
  * the word, the sentence and the detail together, once.
  */
 @Composable
-fun StatusHero(status: CheckStatus, lang: Language, detail: String?, modifier: Modifier = Modifier) {
+fun StatusHero(status: CheckStatus, lang: Language, detail: String?, modifier: Modifier = Modifier, reveal: Boolean = true) {
     val p = statusPalette(status)
     val isStacked = LocalDensity.current.fontScale >= HERO_STACK_FONT_SCALE
     KCard(
@@ -163,7 +163,7 @@ fun StatusHero(status: CheckStatus, lang: Language, detail: String?, modifier: M
         container = p.container,
         border = BorderStroke(HERO_BORDER_WIDTH, p.content),
     ) {
-        HeroWord(status, lang, p.onContainer, isStacked)
+        HeroWord(status, lang, p.onContainer, isStacked, reveal)
         Explainer.statusQualifier(status, lang)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = p.onContainer) }
         if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = p.onContainer)
     }
@@ -174,12 +174,12 @@ fun StatusHero(status: CheckStatus, lang: Language, detail: String?, modifier: M
  * above the word so the word gets the full card width and is never broken mid-word.
  */
 @Composable
-private fun HeroWord(status: CheckStatus, lang: Language, textColor: Color, isStacked: Boolean) {
+private fun HeroWord(status: CheckStatus, lang: Language, textColor: Color, isStacked: Boolean, reveal: Boolean) {
     val word = Explainer.heroWord(status, lang)
     val style = MaterialTheme.typography.headlineLarge
     if (isStacked) {
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(HERO_GAP_STACKED)) {
-            StatusGlyph(status, size = HERO_GLYPH_SIZE_STACKED, reveal = true)
+            StatusGlyph(status, size = HERO_GLYPH_SIZE_STACKED, reveal = reveal)
             Text(word, style = style, color = textColor)
         }
     } else {
@@ -188,7 +188,7 @@ private fun HeroWord(status: CheckStatus, lang: Language, textColor: Color, isSt
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(HERO_GAP),
         ) {
-            StatusGlyph(status, size = HERO_GLYPH_SIZE, reveal = true)
+            StatusGlyph(status, size = HERO_GLYPH_SIZE, reveal = reveal)
             Text(word, style = style, color = textColor, modifier = Modifier.weight(1f))
         }
     }

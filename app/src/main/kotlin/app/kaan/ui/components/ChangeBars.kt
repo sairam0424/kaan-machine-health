@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -56,17 +55,17 @@ private val BAR_HEIGHT = 12.dp
  * plain sentence first, then the detail, as one item.
  */
 @Composable
-fun ChangeBars(notes: List<ChangeNote>, lang: Language, modifier: Modifier = Modifier) {
+fun ChangeBars(notes: List<ChangeNote>, lang: Language, modifier: Modifier = Modifier, animate: Boolean = true) {
     if (notes.isEmpty()) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         notes.forEachIndexed { index, n ->
-            ChangeRow(n, lang, index)
+            ChangeRow(n, lang, index, animate)
         }
     }
 }
 
 @Composable
-private fun ChangeRow(n: ChangeNote, lang: Language, index: Int) {
+private fun ChangeRow(n: ChangeNote, lang: Language, index: Int, animate: Boolean) {
     val up = n.deltaDb > 0.0
     val db = abs(n.deltaDb).roundToInt()
     val direction = if (up) Ui.t(lang, "higher", "ज़्यादा") else Ui.t(lang, "lower", "कम")
@@ -83,7 +82,7 @@ private fun ChangeRow(n: ChangeNote, lang: Language, index: Int) {
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        ChangeBar((abs(n.deltaDb) / FULL_BAR_DB).coerceIn(MIN_BAR_FILL, 1.0).toFloat(), index)
+        ChangeBar((abs(n.deltaDb) / FULL_BAR_DB).coerceIn(MIN_BAR_FILL, 1.0).toFloat(), index, animate)
     }
 }
 
@@ -93,10 +92,11 @@ private fun ChangeRow(n: ChangeNote, lang: Language, index: Int) {
  * its final width, so only the draw phase changes and nothing around the bar moves.
  */
 @Composable
-private fun ChangeBar(fraction: Float, index: Int) {
+private fun ChangeBar(fraction: Float, index: Int, animate: Boolean) {
     val colors = MaterialTheme.colorScheme
     val fill = colors.primary
-    val grown by rememberDrawIn(
+    // Only a fresh answer grows its bars; the same bars on a screen the user comes back to are simply there.
+    val growth = rememberDrawIn(
         durationMs = Motion.ENTER_MS,
         delayMs = minOf(index * Motion.STAGGER_STEP_MS, Motion.STAGGER_CAP_MS),
         easing = Motion.Settle,
@@ -112,7 +112,7 @@ private fun ChangeBar(fraction: Float, index: Int) {
             Modifier
                 .fillMaxWidth(fraction)
                 .height(BAR_HEIGHT)
-                .drawBehind { drawGrowingPill(fill, grown) },
+                .drawBehind { drawGrowingPill(fill, if (animate) growth.value else 1f) },
         )
         Box(Modifier.matchParentSize().border(TRACK_EDGE, colors.outline, CircleShape))
     }

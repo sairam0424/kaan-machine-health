@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,6 +31,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -246,10 +248,10 @@ private fun StepDot(number: Int, isFilled: Boolean) {
     }
 }
 
-/** The digit alone reads the animated colour, so only this Text recomposes while a dot changes (Text has no draw-phase colour). */
+/** The digit takes its colour in the draw phase, so a dot changing colour recomposes nothing. */
 @Composable
 private fun StepDotNumber(number: Int, color: State<Color>) {
-    Text("$number", style = MaterialTheme.typography.titleMedium, color = color.value)
+    BasicText("$number", style = MaterialTheme.typography.titleMedium, color = ColorProducer { color.value })
 }
 
 /** A [TRACK_EDGE] outline hugging the inside of a pill (a circle when square) that starts at [top] and spans [width] by [height]. */
