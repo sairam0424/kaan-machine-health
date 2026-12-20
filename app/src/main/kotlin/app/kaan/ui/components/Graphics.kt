@@ -50,6 +50,7 @@ import app.kaan.ui.motion.rememberDrawIn
 import app.kaan.ui.spoken
 import app.kaan.ui.theme.KaanTheme
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /**
  * Width of the outline drawn around every empty track (ring, step dot, meter, change bar). The pale track
@@ -240,7 +241,8 @@ private fun StepDot(number: Int, isFilled: Boolean) {
             .clip(CircleShape)
             .drawBehind {
                 drawRect(fill.value)
-                drawPillEdge(outline.value, top = 0f, width = size.width, height = size.height)
+                // A step dot's edge was a Modifier.border, which rounds its width up to whole pixels; keep that exact look.
+                drawPillEdge(outline.value, top = 0f, width = size.width, height = size.height, edgeWidth = ceil(TRACK_EDGE.toPx()))
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -255,8 +257,13 @@ private fun StepDotNumber(number: Int, color: State<Color>) {
 }
 
 /** A [TRACK_EDGE] outline hugging the inside of a pill (a circle when square) that starts at [top] and spans [width] by [height]. */
-private fun DrawScope.drawPillEdge(color: Color, top: Float, width: Float, height: Float) {
-    val edgeWidth = TRACK_EDGE.toPx()
+private fun DrawScope.drawPillEdge(
+    color: Color,
+    top: Float,
+    width: Float,
+    height: Float,
+    edgeWidth: Float = TRACK_EDGE.toPx(),
+) {
     val half = edgeWidth / 2f
     drawRoundRect(
         color,
