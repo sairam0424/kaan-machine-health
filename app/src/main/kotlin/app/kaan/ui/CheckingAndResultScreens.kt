@@ -66,6 +66,7 @@ import app.kaan.domain.LiveLevel
 import app.kaan.domain.Problem
 import app.kaan.domain.ProblemCode
 import app.kaan.domain.QuietHint
+import app.kaan.domain.RecordingMilestone
 import app.kaan.ui.components.ChangeBars
 import app.kaan.ui.components.KCard
 import app.kaan.ui.components.LevelMeter
@@ -100,9 +101,6 @@ private const val RING_DIGIT_FRACTION = 0.4f
 private val MIN_RING = 140.dp
 private val ROOMY_RING = 190.dp
 private val MAX_RING = 220.dp
-
-/** The "seconds done" line changes only this often, so a screen reader is not made to read every second. */
-private const val MILESTONE_SECONDS = 10
 
 /**
  * A Rejected headline is the first sentence of the first problem. When that sentence is longer than this many
@@ -228,8 +226,9 @@ private fun SafetyCaution(lang: Language) {
     )
 }
 
+/** The recording screen's content. Internal so the instrumented accessibility tests can compose it with a made-up phase. */
 @Composable
-private fun Recording(phase: CheckPhase.Recording, lang: Language) {
+internal fun Recording(phase: CheckPhase.Recording, lang: Language) {
     // The last few seconds of the live vibration level. The hint is about what the phone feels now: a "highest so far"
     // would be switched off for good by one early bump (the start buzz, a hand settling the phone).
     var readings by remember { mutableStateOf(emptyList<LevelReading>()) }
@@ -279,20 +278,15 @@ private fun RecordingRing(phase: CheckPhase.Recording, seconds: Int, totalSecond
 }
 
 /**
- * Progress in whole tens of seconds ("10 seconds done, 20 to go"), for a screen reader only. It is not drawn: the ring
- * already shows the exact seconds, and a drawn line that changes only every [MILESTONE_SECONDS] was wrong by up to nine
- * seconds in between ("30 seconds to go" with 22 left). The text changes only every ten seconds, so announcing it
- * politely is safe; the ring changes every second and is not announced.
+ * Progress for a screen reader only ("10 seconds done, 20 to go", then "Last 5 seconds"); the sentences live in
+ * [RecordingMilestone]. It is not drawn: the ring already shows the exact seconds, and a drawn line that changed
+ * only every ten seconds was wrong by up to nine seconds in between ("30 seconds to go" with 22 left). The text
+ * changes only a few times in the whole recording, so announcing it politely is safe; the ring changes every
+ * second and is not announced.
  */
 @Composable
-private fun MilestoneAnnouncement(seconds: Int, totalSeconds: Int, lang: Language) {
-    val done = (seconds / MILESTONE_SECONDS) * MILESTONE_SECONDS
-    val left = (totalSeconds - done).coerceAtLeast(0)
-    val text = if (done == 0) {
-        Ui.t(lang, "$left seconds to go", "$left सेकंड बाकी")
-    } else {
-        Ui.t(lang, "$done seconds done, $left to go", "$done सेकंड पूरे, $left बाकी")
-    }
+internal fun MilestoneAnnouncement(seconds: Int, totalSeconds: Int, lang: Language) {
+    val text = RecordingMilestone.text(seconds, totalSeconds, lang)
     Box(Modifier.size(1.dp).announce().semantics { contentDescription = text })
 }
 
