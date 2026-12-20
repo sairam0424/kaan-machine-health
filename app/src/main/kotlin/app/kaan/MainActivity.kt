@@ -149,12 +149,20 @@ fun KaanRoot(c: AppController) {
 
     // A failed save or delete must be seen, whichever screen the user is on.
     c.notice?.let { message ->
+        val lang = c.language
         AlertDialog(
             onDismissRequest = c::dismissNotice,
+            title = {
+                Text(
+                    Ui.t(lang, "Please note", "ध्यान दें"),
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.asHeading(),
+                )
+            },
             text = { Text(message, style = MaterialTheme.typography.bodyLarge) },
             confirmButton = {
                 TextButton(onClick = c::dismissNotice, modifier = Modifier.heightIn(min = Dimens.touch)) {
-                    Text("OK", style = MaterialTheme.typography.labelLarge)
+                    Text(Ui.t(lang, "OK", "ठीक है"), style = MaterialTheme.typography.labelLarge)
                 }
             },
         )

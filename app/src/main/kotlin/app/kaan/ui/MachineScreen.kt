@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,6 +44,7 @@ import app.kaan.Screen
 import app.kaan.domain.CheckEngine
 import app.kaan.domain.CheckRecord
 import app.kaan.domain.CheckStatus
+import app.kaan.domain.EvidenceStrength
 import app.kaan.domain.Explainer
 import app.kaan.domain.Language
 import app.kaan.domain.Machine
@@ -115,12 +117,17 @@ fun MachineScreen(c: AppController, machineId: String) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) permissionDenied = false
     }
     var micAllowedHint by remember { mutableStateOf(false) }
+    // The button that asks for the microphone is pinned at the bottom, but the card that answers it is at the top of a
+    // page that may be scrolled down. Counting the answers gives ScreenFrame a new scrollKey each time, which starts
+    // the page again at the top, so the card is in view and a sighted user sees that the tap did something.
+    var permissionAnswers by remember { mutableIntStateOf(0) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionDenied = !granted
         // The user is still holding the phone to tap Allow, so a countdown must not start by itself and a
         // dialog would cost an extra tap: show a card on this screen and wait for the next tap on the button.
         micAllowedHint = granted
+        permissionAnswers += 1
     }
 
     // The microphone is asked for here, at the moment it is needed, not when the app opens.
@@ -137,6 +144,7 @@ fun MachineScreen(c: AppController, machineId: String) {
         onBack = { c.open(Screen.MachineList) },
         backLabel = Ui.t(lang, "Back to machines", "मशीनों की सूची पर वापस"),
         menu = machineMenu(c, machine, lang, onRelearn = { confirmRelearn = true }, onDelete = { confirmDelete = true }),
+        scrollKey = permissionAnswers,
         bottomBar = {
             when {
                 machine.isSample -> PrimaryButton(Ui.t(lang, "Add your own machine", "अपनी मशीन जोड़ें"), onClick = c::requestAddMachine)
@@ -431,6 +439,11 @@ private fun LatestResult(machine: Machine, lang: Language) {
         reveal = false,
     )
     if (last.status == CheckStatus.WATCH || last.status == CheckStatus.CHANGED) {
+        // The same sentence the result screen shows (a word and the number of checks it rests on, never a percentage);
+        // it is null for a check saved before the evidence was kept, and then nothing is drawn.
+        EvidenceStrength.line(last, lang)?.let { line ->
+            Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        }
         SectionTitle(Ui.t(lang, "What changed", "क्या बदला"))
         KCard { ChangeBars(last.notes, lang, animate = false) }
         Text(
