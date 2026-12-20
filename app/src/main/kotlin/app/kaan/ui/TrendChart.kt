@@ -176,20 +176,29 @@ fun TrendChart(records: List<CheckRecord>, lang: Language, modifier: Modifier = 
     }
 }
 
-/** The caption under the chart. When older checks are not drawn it says so and points to History. */
+/**
+ * The caption under the chart. It explains the lines and the held point, and when older checks are not drawn it says
+ * so and points to History.
+ */
 private fun captionText(lang: Language, hasOlder: Boolean): String {
     val base = Ui.t(
         lang,
         "How far each check was from this machine's own normal, oldest to newest. Tap a point to read it. Shaded zone: this machine's normal. Dashed line: a little different. Solid line: clearly different.",
         "हर जाँच इस मशीन की अपनी सामान्य स्थिति से कितनी दूर थी, पुरानी से नई। किसी बिंदु को छूकर पढ़ें। भरी हुई पट्टी: इस मशीन की सामान्य स्थिति। धारीदार रेखा: थोड़ा अलग। ठोस रेखा: साफ़ अलग।",
     )
-    if (!hasOlder) return base
+    // The chart draws the raw distance, but the word is held back until a repeat (see Confirmation), so a point can sit above the solid line and still be marked "a little different".
+    val held = Ui.t(
+        lang,
+        "A point above the solid line can still read 'A little different': Kaan says 'Clearly different' only when the check just before it also stood out.",
+        "ठोस रेखा के ऊपर का बिंदु भी 'थोड़ा अलग' पढ़ा जा सकता है: Kaan 'साफ़ अलग' तभी कहता है जब उससे ठीक पहले की जाँच भी अलग दिखी हो।",
+    )
+    if (!hasOlder) return "$base $held"
     val older = Ui.t(
         lang,
         "Showing the last $CHART_MAX_POINTS checks. See History below.",
         "सबसे नई $CHART_MAX_POINTS जाँचें दिख रही हैं। नीचे इतिहास भी देखें।",
     )
-    return "$base $older"
+    return "$base $held $older"
 }
 
 @Composable

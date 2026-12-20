@@ -49,6 +49,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
@@ -81,6 +82,12 @@ private val CHOICE_TICK_SIZE = 16.dp
 private val CHOICE_TICK_INSET = 4.dp
 private val CHOICE_LABEL_PADDING = 8.dp
 private val STEP_CIRCLE_MIN_SIZE = 40.dp
+
+/** The longest machine name the field takes, so a pasted paragraph cannot flood the list, the machine heading or a shared record. */
+private const val MAX_NAME_CHARS = 40
+
+/** A name wraps to this many lines on a list card and then ends in an ellipsis; a screen reader still reads all of it. */
+private const val NAME_MAX_LINES = 2
 
 /**
  * Entrance order, top to bottom. With machines, the summary is first and each card follows it by its place in the
@@ -321,13 +328,25 @@ private fun RealMachineCard(machine: Machine, lang: Language, onClick: () -> Uni
                 LearningGlyph(done = machine.baselineChecks, total = CheckEngine.BASELINE_CHECKS)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(Ui.machineName(machine, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                MachineNameText(machine, lang)
                 Text(machineSubtitle(machine, lang), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Chevron()
         }
         MachineStateLine(machine, lang)
     }
+}
+
+/** The machine's name on a list card: at most [NAME_MAX_LINES] lines, so one long name cannot push its card off the screen. */
+@Composable
+private fun MachineNameText(machine: Machine, lang: Language) {
+    Text(
+        Ui.machineName(machine, lang),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = NAME_MAX_LINES,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 private fun machineSubtitle(machine: Machine, lang: Language): String {
@@ -378,7 +397,7 @@ private fun SampleMachineCard(machine: Machine, lang: Language, onClick: () -> U
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(Ui.machineName(machine, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                MachineNameText(machine, lang)
             }
             Chevron()
         }
@@ -447,22 +466,43 @@ private fun AddMachineDialog(lang: Language, onDismiss: () -> Unit, onAdd: (Stri
 }
 
 /**
- * The name field: each word starts with a capital. The keyboard's Done key only closes the keyboard (it clears
- * focus); it never adds the machine, because a user who taps Done to put the keyboard away has not chosen a
- * type yet. The Add button is the only way to submit.
+ * Cuts typed or pasted text to [MAX_NAME_CHARS] characters. A cut that would leave half of an emoji (a lone high
+ * surrogate) drops that half too, so the saved name is always valid text.
+ */
+internal fun capMachineName(raw: String): String {
+    val capped = raw.take(MAX_NAME_CHARS)
+    return if (capped.isNotEmpty() && capped.last().isHighSurrogate()) capped.dropLast(1) else capped
+}
+
+/** The line under the name field: what turns Add on while it is empty, and why typing has stopped once the name is full. Null otherwise. */
+private fun nameHint(lang: Language, name: String): String? = when {
+    // A greyed-out Add with no reason is a dead end: say what turns it on.
+    name.isBlank() -> Ui.t(lang, "Type a name to turn on Add.", "जोड़ें चालू करने के लिए नाम लिखें।")
+    name.length >= MAX_NAME_CHARS -> Ui.t(
+        lang,
+        "A name can have up to $MAX_NAME_CHARS characters.",
+        "नाम में ज़्यादा से ज़्यादा $MAX_NAME_CHARS अक्षर हो सकते हैं।",
+    )
+    else -> null
+}
+
+/**
+ * The name field: each word starts with a capital, and the name stops at [MAX_NAME_CHARS] characters. The keyboard's
+ * Done key only closes the keyboard (it clears focus); it never adds the machine, because a user who taps Done to put
+ * the keyboard away has not chosen a type yet. The Add button is the only way to submit.
  */
 @Composable
 private fun NameField(lang: Language, name: String, onChange: (String) -> Unit) {
     // Read here, inside the dialog's own composition, so it is the dialog window's focus manager.
     val focusManager = LocalFocusManager.current
+    val hint = nameHint(lang, name)
     OutlinedTextField(
         value = name,
-        onValueChange = onChange,
+        onValueChange = { typed -> onChange(capMachineName(typed)) },
         label = { Text(Ui.t(lang, "Name", "नाम")) },
         placeholder = { Text(Ui.t(lang, "for example, Borewell pump", "जैसे, बोरवेल पंप")) },
-        // A greyed-out Add with no reason is a dead end: say what turns it on.
-        supportingText = if (name.isBlank()) {
-            { Text(Ui.t(lang, "Type a name to turn on Add.", "जोड़ें चालू करने के लिए नाम लिखें।")) }
+        supportingText = if (hint != null) {
+            { Text(hint) }
         } else {
             null
         },

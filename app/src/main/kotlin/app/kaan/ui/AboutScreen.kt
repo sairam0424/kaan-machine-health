@@ -25,6 +25,7 @@ fun AboutScreen(c: AppController) {
         onBack = c::closeAbout,
     ) {
         WhatKaanDoes(lang)
+        RepeatRule(lang)
         SectionTitle(Ui.t(lang, "Limits", "सीमाएँ"), modifier = Modifier.asHeading())
         LimitsCards(lang)
         PrototypeStatus(lang)
@@ -72,6 +73,27 @@ private fun WhatKaanDoes(lang: Language) {
             "Kaan मशीन की आवाज़ सुनता है और उसका कंपन महसूस करता है। वह सीखता है कि मशीन आम तौर पर कैसे चलती है, और उसके अपने सामान्य से बदलाव होने पर बताता है।"),
         Ui.t(lang, "It does not say what is wrong, and it does not replace a mechanic.",
             "यह नहीं बताता कि गड़बड़ क्या है, और मैकेनिक की जगह नहीं लेता।"),
+    )
+}
+
+/**
+ * The repeat rule in plain words (see Confirmation and EvidenceStrength in the domain): a first check that stands out
+ * is shown as "A little different" and a repeat is asked for; "Clearly different" needs a second check that also stands
+ * out within [Confirmation.WINDOW_MS] (14 days); the evidence line counts checks and is not a probability.
+ */
+@Composable
+private fun RepeatRule(lang: Language) {
+    SectionTitle(
+        Ui.t(lang, "Why Kaan asks you to check again", "Kaan दोबारा जाँच करने को क्यों कहता है"),
+        modifier = Modifier.asHeading(),
+    )
+    BodyCard(
+        Ui.t(lang, "One odd check is not an answer. The first time a check stands out, Kaan says 'A little different' and asks you to check again.",
+            "एक अलग जाँच से कुछ पक्का नहीं होता। जब कोई जाँच पहली बार अलग दिखती है, तो Kaan 'थोड़ा अलग' बताता है और दोबारा जाँचने को कहता है।"),
+        Ui.t(lang, "Kaan says 'Clearly different' only when a second check, made within 14 days of the first, also stands out.",
+            "Kaan 'साफ़ अलग' तभी कहता है जब पहली जाँच के 14 दिन के अंदर की गई दूसरी जाँच भी अलग दिखे।"),
+        Ui.t(lang, "A result that shows a difference also has a line that starts 'Evidence that it changed'. It counts how many checks in a row stand out. It is a count of checks, not a percentage or a chance.",
+            "जिस नतीजे में फ़र्क दिखे, उसमें 'बदलाव का प्रमाण' नाम की एक पंक्ति भी होती है। वह बताती है कि लगातार कितनी जाँचें अलग दिखीं। यह जाँचों की गिनती है, कोई प्रतिशत या संभावना नहीं।"),
     )
 }
 
