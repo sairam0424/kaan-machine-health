@@ -26,6 +26,7 @@ import app.kaan.domain.CheckRecord
 import app.kaan.domain.CheckStatus
 import app.kaan.domain.Language
 import app.kaan.domain.narrator.NarrationSource
+import app.kaan.domain.narrator.NarrationTracker
 import app.kaan.domain.narrator.NarratorModelStore
 import app.kaan.narrator.NarratorService
 import app.kaan.ui.components.KCard
@@ -61,7 +62,7 @@ fun NarratorSettingsSection(c: AppController, lang: Language) {
                     "Nothing leaves the phone. The model runtime is open source (Apache-2.0); its licence and notices are inside the app package, in the assets/licenses folder.",
                 "Kaan एक छोटे AI मॉडल से, जो सिर्फ़ इसी फ़ोन पर चलता है, चिह्नित जाँच की व्याख्या के शब्द लिखवा सकता है। " +
                     "मॉडल को कहा गया है कि वह किसी खराबी या कारण का नाम न ले, और Kaan उसकी संख्याएँ, इकाइयाँ और शब्द जाँच के नतीजों से मिलाता है। " +
-                    "कुछ भी न मिले, या मॉडल न चल पाए, तो Kaan अपना सामान्य पाठ दिखाता है। " +
+                    "जाँच के नतीजों से कुछ भी अलग निकले, या मॉडल न चल पाए, तो Kaan अपना सामान्य पाठ दिखाता है। " +
                     "यह जाँच नियमों और शब्दों की सूची है, इसलिए छोटा मॉडल फिर भी गलती कर सकता है: Kaan की बाकी बातों की तरह यह बताता है क्या बदला, क्यों नहीं। " +
                     "कुछ भी फ़ोन से बाहर नहीं जाता। मॉडल चलाने वाला सॉफ़्टवेयर ओपन सोर्स (Apache-2.0) है; उसका लाइसेंस और नोटिस ऐप पैकेज के assets/licenses फ़ोल्डर में हैं।"),
             style = MaterialTheme.typography.bodyLarge,
@@ -145,15 +146,22 @@ private fun modelStatusText(narrator: NarratorService, lang: Language): String {
     if (import is NarratorService.ImportState.Copying) {
         return Ui.t(lang, "Copying the model file. Keep the app open.", "मॉडल फ़ाइल कॉपी हो रही है। ऐप खुला रखें।")
     }
+    val parts = ArrayList<String>()
     if (import is NarratorService.ImportState.Failed) {
         val earlier = narrator.modelStatus is NarratorModelStore.Status.Ready
-        return Ui.t(lang, "That file could not be used: ${reasonText(import.reason, lang)}." + if (earlier) " The model file you had before is still in place." else "",
+        parts += Ui.t(lang, "That file could not be used: ${reasonText(import.reason, lang)}." + if (earlier) " The model file you had before is still in place." else "",
             "वह फ़ाइल इस्तेमाल नहीं हो सकी: ${reasonText(import.reason, lang)}।" + if (earlier) " पहले वाली मॉडल फ़ाइल अपनी जगह है।" else "")
     }
     narrator.modelProblem?.let { problem ->
-        return Ui.t(lang, "The model file could not run: ${reasonText(problem, lang)}. Choose another file, or switch the explanation off and on to try again.",
-            "मॉडल फ़ाइल चल नहीं सकी: ${reasonText(problem, lang)}। दूसरी फ़ाइल चुनें, या व्याख्या बंद करके फिर चालू करें।")
+        parts += if (problem == "crashed-last-time") {
+            Ui.t(lang, "${reasonText(problem, lang).replaceFirstChar { it.uppercase() }}. Switch the explanation on to try again.",
+                "${reasonText(problem, lang)}। फिर कोशिश करने के लिए व्याख्या चालू करें।")
+        } else {
+            Ui.t(lang, "The model file could not run: ${reasonText(problem, lang)}. Choose another file, or switch the explanation off and on to try again.",
+                "मॉडल फ़ाइल चल नहीं सकी: ${reasonText(problem, lang)}। दूसरी फ़ाइल चुनें, या व्याख्या बंद करके फिर चालू करें।")
+        }
     }
+    if (parts.isNotEmpty()) return parts.joinToString(" ")
     return when (val status = narrator.modelStatus) {
         NarratorModelStore.Status.NotInstalled ->
             Ui.t(lang, "No model file yet. Kaan never downloads one: copy a .litertlm model file onto the phone and choose it here.",
@@ -179,7 +187,7 @@ private fun reasonText(code: String, lang: Language): String = when {
     code == "timeout" -> Ui.t(lang, "it took too long", "इसमें बहुत देर लगी")
     code == "no-model" -> Ui.t(lang, "there is no model", "कोई मॉडल नहीं है")
     code == "crashed-last-time" ->
-        Ui.t(lang, "the app stopped while the model was running last time, so the feature was switched off", "पिछली बार मॉडल चलते समय ऐप रुक गया, इसलिए सुविधा बंद कर दी गई")
+        Ui.t(lang, "the app stopped while the model was loading or running last time (a crash, or the app was closed), so the feature was switched off", "पिछली बार मॉडल लोड होते या चलते समय ऐप रुक गया (क्रैश, या ऐप बंद किया गया), इसलिए सुविधा बंद कर दी गई")
     code == "too-small" -> Ui.t(lang, "the file is too small to be a model", "फ़ाइल मॉडल होने के लिए बहुत छोटी है")
     code == "too-large" -> Ui.t(lang, "the file is larger than 4 GB", "फ़ाइल 4 GB से बड़ी है")
     code == "no-space" -> Ui.t(lang, "there is not enough free space on the phone", "फ़ोन में पर्याप्त खाली जगह नहीं है")
@@ -206,7 +214,7 @@ fun NarratorCard(c: AppController, record: CheckRecord, lang: Language) {
     if (!flagged || !narrator.isActive) return
 
     when (val slot = narrator.narration) {
-        is NarratorService.Slot.Working -> if (slot.key == key) {
+        is NarrationTracker.Slot.Working -> if (slot.key == key) {
             KCard(container = MaterialTheme.colorScheme.surfaceVariant) {
                 Text(
                     Ui.t(lang, "Writing an explanation on this phone…", "इसी फ़ोन पर व्याख्या लिखी जा रही है…"),
@@ -216,7 +224,7 @@ fun NarratorCard(c: AppController, record: CheckRecord, lang: Language) {
                 )
             }
         }
-        is NarratorService.Slot.Done -> if (slot.key == key && slot.narration.source == NarrationSource.ON_DEVICE_MODEL) {
+        is NarrationTracker.Slot.Done -> if (slot.key == key && slot.narration.source == NarrationSource.ON_DEVICE_MODEL) {
             KCard(container = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.announce()) {
                 Text(
                     Ui.t(lang, "AI explanation (written on this phone, experimental)", "AI व्याख्या (इसी फ़ोन पर लिखी गई, प्रायोगिक)"),
@@ -232,6 +240,6 @@ fun NarratorCard(c: AppController, record: CheckRecord, lang: Language) {
                 )
             }
         }
-        NarratorService.Slot.Idle -> Unit
+        NarrationTracker.Slot.Idle -> Unit
     }
 }

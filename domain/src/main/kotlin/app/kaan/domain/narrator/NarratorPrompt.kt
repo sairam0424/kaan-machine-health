@@ -50,7 +50,7 @@ object NarratorPrompt {
             "Meaning of the fields: status WATCH means a little different from this machine's normal and CHANGED means clearly different; " +
             "evidence low means this is the first check that stands out so it should be repeated, medium or strong means two checks in a row stand out, " +
             "and strong also means both vibration and sound show it; flatChange true means every frequency moved together, which pressing the phone " +
-            "differently can also cause. Keep it under 60 words per language. Style: $style\n" +
+            "differently can also produce. Keep it under 60 words per language. Style: $style\n" +
             "Findings: ${findings(input)}"
 
     /** Reads a model's reply: tolerant of code fences and of words around the JSON, strict about the two strings. */

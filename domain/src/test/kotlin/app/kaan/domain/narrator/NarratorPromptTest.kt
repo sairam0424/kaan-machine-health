@@ -91,4 +91,14 @@ class NarratorPromptTest {
             assertTrue("1 check stands out" in p && "2 checks in a row stand out" in p, p)
         }
     }
+
+    @Test
+    fun theTeacherPromptNeverUsesAWordTheGateRefuses() {
+        val input = NarratorInput("WATCH", "low", 1, true, listOf(NarratorChange("vibration", 20, 28, "higher", 9)))
+        val teacher = NarratorPrompt.teacher(input, NarratorPrompt.STYLES.first())
+        // The instruction itself says "Never name a fault or a cause"; every other use of a refused word would be copied by the teacher.
+        val withoutRule = teacher.replace("Never name a fault or a cause", "")
+        assertTrue(!withoutRule.lowercase().contains("caus"), withoutRule)
+        assertTrue(!withoutRule.lowercase().contains("fault"), withoutRule)
+    }
 }

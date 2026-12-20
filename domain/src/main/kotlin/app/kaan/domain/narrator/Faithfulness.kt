@@ -64,14 +64,15 @@ object Faithfulness {
 
     private val FORBIDDEN_HI = listOf(
         "खराब", "खराबी", "टूट", "दोष", "विफल", "फेल", "संभावना", "प्रतिशत", "%",
-        "कारण", "वजह", "तुरंत", "खतरा", "खतरनाक", "सुरक्षित", "चिंता", "समस्या", "ठीक है", "ठीक नहीं", "शायद", "संभव", "फीसदी", "घिस",
+        "कारण", "वजह", "तुरंत", "खतरा", "खतरनाक", "सुरक्षित", "चिंता", "समस्या", "ठीक है", "ठीक नहीं", "ठीक नही", "ठीक नहि", "शायद", "संभव", "फीसदी", "घिस",
         "निश्चित", "पुष्टि", "गारंटी", "रिसाव है", "रिसाव हो", "दरार", "मरम्मत", "बंद करें", "बंद कर दें", "बंद कीजिए", "बंद करना",
         "रोक दें", "रोकें", "रुकें", "चलाते रहें", "चलाना जारी", "गड़बड़", "दिक्कत", "परेशानी", "बिगड़", "नुकसान",
     ).map { it to GateText.foldWord(it) }
 
     private val SPELLED_NUMBER = Regex(
-        """\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|hundred|thousand|twice|thrice|double|triple|half|once|single|second|third)\b""",
+        """\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|zero|hundred|thousand|twice|thrice|double|triple|half|once|single|second|third)\b""",
     )
+    private val SPELLED_ONE_BEFORE_UNIT = Regex("""\bone\s+(?:db|decibels?|hz|hertz|khz|kilohertz)\b""")
     private val SPELLED_COUNT_LEFTOVER = Regex("""\bone\s+(?:consecutive\s+)?(?:checks?|readings?)\b""")
     private val SPELLED_ONE_BEFORE_CHECK = Regex("""\bone\s+(?=(?:consecutive\s+)?checks?\b)""")
     private val SPELLED_TWO_BEFORE_CHECK = Regex("""\btwo\s+(?=(?:consecutive\s+)?checks?\b)""")
@@ -85,12 +86,12 @@ object Faithfulness {
     private val HI_HIGHER = Regex("(?<![$D])(ज्यादा|अधिक|ऊंचा|ऊपर|बढ|बडा|तेज)")
     private val HI_LOWER = Regex("(?<![$D])(कम(?![$D])|कमी|घट|नीचे|नीचा|धीमा|कमजोर)")
     private val EN_NEGATION = Regex("""\b(not|no|never|without|nor|cannot)\b|n't\b""")
-    private val HI_NEGATION = Regex("(?<![$D])(नहीं|ना|न)(?![$D])")
+    private val HI_NEGATION = Regex("(?<![$D])(नहीं|नही|नहि|ना|न|मत|बिना)(?![$D])")
 
     private val EN_VIBRATION = Regex("""\b(vibrations?|vibrating|shakes?|shaking)\b""")
     private val EN_SOUND = Regex("""\b(sounds?|noise|audio|microphone)\b""")
     private val HI_VIBRATION = Regex("कंपन")
-    private val HI_SOUND = Regex("आवाज|ध्वनि|शोर")
+    private val HI_SOUND = Regex("आवाज|ध्वनि|शोर|माइक्रोफोन|माइक")
 
     /** A count is a number directly in front of the word check ("2 checks in a row", "लगातार 2 जाँचों"). */
     private val COUNT_PHRASE = Regex("""^\s*(?:consecutive\s+|successive\s+)?(?:checks?|जांच)""")
@@ -102,7 +103,15 @@ object Faithfulness {
     /** The numbers in [text], with the digits of any script turned into ASCII digits: "२०-२८" gives 20 and 28. */
     fun numbersIn(text: String): List<String> = NUMBER.findAll(GateText.normalise(text)).map { it.value }.toList()
 
+    /** Text far beyond any limit is refused by size alone, before any pattern is run on it. */
+    private const val MAX_CHARS_READ = 5_000
+
     fun check(input: NarratorInput, output: NarratorOutput, limits: Limits = Limits.DEFAULT): FaithfulnessReport {
+        val tooLong = listOfNotNull(
+            "length:en".takeIf { output.en.length > MAX_CHARS_READ },
+            "length:hi".takeIf { output.hi.length > MAX_CHARS_READ },
+        )
+        if (tooLong.isNotEmpty()) return FaithfulnessReport(tooLong)
         val problems = ArrayList<String>()
         val en = GateText.fold(GateText.normalise(output.en))
         val hi = GateText.fold(GateText.normalise(output.hi))
@@ -246,7 +255,7 @@ object Faithfulness {
 
         val counted = withSpelledCount(en, input)
         for (match in SPELLED_NUMBER.findAll(counted)) out += "spelled-number:en:${match.value}"
-        if (SPELLED_COUNT_LEFTOVER.containsMatchIn(counted)) out += "spelled-number:en:one"
+        if (SPELLED_COUNT_LEFTOVER.containsMatchIn(counted) || SPELLED_ONE_BEFORE_UNIT.containsMatchIn(counted)) out += "spelled-number:en:one"
         if (input.evidence != "strong") {
             if (STRONG_EN.containsMatchIn(en)) out += "strength:en"
             if (STRONG_HI in hiFolded) out += "strength:hi"
@@ -259,15 +268,15 @@ object Faithfulness {
         if (output.en.any { it in DEVANAGARI }) out += "language:en-has-devanagari"
         if (output.hi.isNotBlank() && output.hi.none { it in DEVANAGARI }) out += "language:hi-has-no-devanagari"
 
-        for (c in enFolded.filter { it.isLetter() }.toSet()) {
-            val script = Character.UnicodeScript.of(c.code)
+        for (cp in enFolded.codePoints().filter { Character.isLetter(it) }.distinct().toArray()) {
+            val script = Character.UnicodeScript.of(cp)
             when {
-                c in 'a'..'z' || script == Character.UnicodeScript.DEVANAGARI -> Unit
+                cp in 'a'.code..'z'.code || script == Character.UnicodeScript.DEVANAGARI -> Unit
                 script == Character.UnicodeScript.LATIN -> out += "language:en-non-ascii"
                 else -> out += "language:en-script:$script"
             }
         }
-        for (script in hiFolded.filter { it.isLetter() }.map { Character.UnicodeScript.of(it.code) }.toSet()) {
+        for (script in hiFolded.codePoints().filter { Character.isLetter(it) }.toArray().map { Character.UnicodeScript.of(it) }.toSet()) {
             if (script != Character.UnicodeScript.DEVANAGARI && script != Character.UnicodeScript.LATIN) out += "language:hi-script:$script"
         }
         for (word in LATIN_WORD.findAll(hiFolded).map { it.value }.distinct()) {

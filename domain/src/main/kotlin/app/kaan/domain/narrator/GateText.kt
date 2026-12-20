@@ -25,11 +25,15 @@ internal object GateText {
     fun normalise(text: String): String {
         val compat = Normalizer.normalize(text, Normalizer.Form.NFKC)
         val out = StringBuilder(compat.length)
-        for (c in compat) {
+        // By code point, so characters outside the Basic Multilingual Plane (tag characters, mathematical digits) are read too.
+        var i = 0
+        while (i < compat.length) {
+            val cp = compat.codePointAt(i)
+            i += Character.charCount(cp)
             when {
-                Character.getType(c) == Character.DECIMAL_DIGIT_NUMBER.toInt() -> out.append('0' + Character.digit(c, 10))
-                Character.getType(c) == Character.FORMAT.toInt() -> Unit
-                else -> out.append(c)
+                Character.getType(cp) == Character.DECIMAL_DIGIT_NUMBER.toInt() -> out.append('0' + Character.digit(cp, 10))
+                Character.getType(cp) == Character.FORMAT.toInt() -> Unit
+                else -> out.appendCodePoint(cp)
             }
         }
         return THOUSANDS.replace(out.toString(), "$1$2")

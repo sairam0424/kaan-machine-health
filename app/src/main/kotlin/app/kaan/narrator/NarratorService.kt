@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import app.kaan.domain.CheckRecord
 import app.kaan.domain.narrator.GuardedNarrator
 import app.kaan.domain.narrator.Narration
+import app.kaan.domain.narrator.NarrationTracker
 import app.kaan.domain.narrator.NarratorModelStore
 import app.kaan.domain.narrator.TemplateNarrator
 import app.kaan.domain.narrator.TextModel
@@ -24,10 +25,12 @@ import java.util.concurrent.Executors
  *
  * Compose state is written on the main thread only. Generation and closing the model run one job at a time on one worker
  * thread; copying and deleting the file run on a second one, so a slow copy never holds up a generation (the file is replaced
- * by an atomic rename, so a model that is already loaded keeps reading the old one). Every stop request bumps [epoch]: a
- * queued job that sees a newer epoch does nothing, and a running one is told through the model's own "is cancelled" check,
- * so a stop can no longer be lost between queueing and starting. A generation that runs for [GENERATION_TIMEOUT_MS] is
- * stopped the same way, and the fixed text stands.
+ * by an atomic rename, so a model that is already loaded keeps reading the old one, and no request is accepted while a copy
+ * runs). Every stop request bumps [epoch]: a queued job that sees a newer epoch does nothing, a running one is told through
+ * the model's own "is cancelled" check, and a model that outlived its request is closed when the job ends, so a stop can no
+ * longer be lost. Which request may write the answer is decided by [NarrationTracker], which drops the late answer of a
+ * request that was cancelled or timed out. A request that gets no answer within [GENERATION_TIMEOUT_MS] is stopped the same
+ * way, and the fixed text stands.
  */
 class NarratorService(
     private val context: Context,
@@ -39,17 +42,12 @@ class NarratorService(
         data class Failed(val reason: String) : ImportState
     }
 
-    sealed interface Slot {
-        data object Idle : Slot
-        data class Working(val key: Long) : Slot
-        data class Done(val key: Long, val narration: Narration) : Slot
-    }
-
     private val prefs = context.getSharedPreferences("kaan", Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
     private val generation = Executors.newSingleThreadExecutor { job -> Thread(job, "kaan-narrator") }
     private val files = Executors.newSingleThreadExecutor { job -> Thread(job, "kaan-narrator-files") }
     private val store = NarratorModelStore(File(context.filesDir, "models"))
+    private val tracker = NarrationTracker()
 
     /** Scratch space of the model runtime. Never kept across a replaced or removed model file. */
     private val engineCache = File(context.cacheDir, "narrator")
@@ -64,22 +62,23 @@ class NarratorService(
     var enabled by mutableStateOf(prefs.getBoolean(KEY_ENABLED, false)); private set
     var modelStatus by mutableStateOf(store.status()); private set
     var importState by mutableStateOf<ImportState>(ImportState.Idle); private set
-    var narration by mutableStateOf<Slot>(Slot.Idle); private set
+    var narration by mutableStateOf<NarrationTracker.Slot>(NarrationTracker.Slot.Idle); private set
 
     /** Why the last explanation used the fixed text (for example "unfaithful:extra-number:en:5"); null after a model text was shown. */
     var lastFallback by mutableStateOf<String?>(null); private set
 
-    /** Set when the model file could not run (it would not load, took too long, or crashed the app last time); the feature then stays idle until the file or the switch changes. */
+    /** Set when the model file could not run (it would not load, took too long, or the app died while it was running); the feature then stays idle until the file or the switch changes. */
     var modelProblem by mutableStateOf<String?>(null); private set
 
     /** The first 12 hex characters of the SHA-256 of the file imported in the app, for comparing by eye with the export script's output. */
     var modelFingerprint by mutableStateOf(savedFingerprint()); private set
 
-    /** True when the feature is switched on and a usable model file is on the phone. */
-    val isActive: Boolean get() = enabled && modelStatus is NarratorModelStore.Status.Ready && modelProblem == null
+    /** True when the feature is switched on and a usable model file is on the phone and none is being copied in. */
+    val isActive: Boolean
+        get() = enabled && modelStatus is NarratorModelStore.Status.Ready && modelProblem == null && importState !is ImportState.Copying
 
     init {
-        // A native crash while a model was loading, running or closing leaves this flag set: do not repeat it on every launch.
+        // The process died while a model was loading, running or closing (a native crash, the system, the user): do not repeat it on every launch.
         if (prefs.getBoolean(KEY_RUNNING, false)) {
             prefs.edit().putBoolean(KEY_RUNNING, false).putBoolean(KEY_ENABLED, false).commit()
             enabled = false
@@ -97,7 +96,8 @@ class NarratorService(
             modelProblem = null
             lastFallback = null
         } else {
-            narration = Slot.Idle
+            tracker.reset()
+            narration = tracker.slot
             lastFallback = null
             pause()
         }
@@ -111,25 +111,21 @@ class NarratorService(
     /** Asks for the wording of [record]. A repeat call for a record already requested does nothing. */
     fun request(record: CheckRecord) {
         if (!isActive) return
-        val key = record.atEpochMs
-        val current = narration
-        if ((current is Slot.Working && current.key == key) || (current is Slot.Done && current.key == key)) return
-        narration = Slot.Working(key)
+        val token = tracker.begin(record.atEpochMs) ?: return
+        narration = tracker.slot
         val mine = epoch
+        // The clock starts now: a request queued behind a stuck job must not wait for ever.
+        armTimeout(token, record)
         generation.execute {
-            // The clock starts when the work does, not while an older job is still ahead in the queue.
-            main.post { armTimeout(key, record, mine) }
             val result = narrate(record, mine)
             main.post {
-                val waiting = narration
-                if (waiting is Slot.Working && waiting.key == key) {
-                    disarmTimeout()
-                    narration = Slot.Done(key, result)
-                    lastFallback = result.fellBackBecause
-                    if (result.fellBackBecause != null) Log.i(TAG, "fixed text used: ${result.fellBackBecause}")
-                    if (result.fellBackBecause?.startsWith("model-error") == true || result.fellBackBecause?.startsWith("service-error") == true) {
-                        modelProblem = result.fellBackBecause
-                    }
+                if (!tracker.finish(token, result)) return@post
+                disarmTimeout()
+                narration = tracker.slot
+                lastFallback = result.fellBackBecause
+                if (result.fellBackBecause != null) Log.i(TAG, "fixed text used: ${result.fellBackBecause}")
+                if (result.fellBackBecause?.startsWith("model-error") == true || result.fellBackBecause?.startsWith("service-error") == true) {
+                    modelProblem = result.fellBackBecause
                 }
             }
         }
@@ -148,18 +144,17 @@ class NarratorService(
             return TemplateNarrator.narrate(record, "service-error:${e.javaClass.simpleName}")
         } finally {
             prefs.edit().putBoolean(KEY_RUNNING, false).commit()
+            // A stop that arrived while this job was loading or running could not close a model that did not exist yet.
+            if (epoch != mine) closeModel()
         }
     }
 
-    private fun armTimeout(key: Long, record: CheckRecord, mine: Int) {
-        val waiting = narration
-        if (epoch != mine || waiting !is Slot.Working || waiting.key != key) return
+    private fun armTimeout(token: Int, record: CheckRecord) {
         disarmTimeout()
         val expire = Runnable {
-            val still = narration
-            if (still is Slot.Working && still.key == key) {
+            if (tracker.finish(token, TemplateNarrator.narrate(record, "timeout"))) {
                 stopGeneration()
-                narration = Slot.Done(key, TemplateNarrator.narrate(record, "timeout"))
+                narration = tracker.slot
                 lastFallback = "timeout"
                 // A model that needs a minute is not usable on this phone: do not make every later result wait again.
                 modelProblem = "timeout"
@@ -177,7 +172,8 @@ class NarratorService(
     fun importModel(uri: Uri) {
         stopGeneration()
         importState = ImportState.Copying
-        narration = Slot.Idle
+        tracker.reset()
+        narration = tracker.slot
         lastFallback = null
         modelProblem = null
         release()
@@ -187,7 +183,8 @@ class NarratorService(
             } catch (e: Exception) {
                 NarratorModelStore.ImportResult.Failed("open:${e.javaClass.simpleName}")
             }
-            if (outcome is NarratorModelStore.ImportResult.Ok) engineCache.deleteRecursively()
+            // After any close that is already queued, and before any later generation: the engine's scratch files go with the old file.
+            if (outcome is NarratorModelStore.ImportResult.Ok) generation.execute { engineCache.deleteRecursively() }
             main.post {
                 modelStatus = store.status()
                 importState = when (outcome) {
@@ -218,13 +215,14 @@ class NarratorService(
 
     fun removeModel() {
         stopGeneration()
-        narration = Slot.Idle
+        tracker.reset()
+        narration = tracker.slot
         lastFallback = null
         modelProblem = null
         release()
         files.execute {
             store.remove()
-            engineCache.deleteRecursively()
+            generation.execute { engineCache.deleteRecursively() }
             main.post {
                 modelStatus = store.status()
                 importState = ImportState.Idle
@@ -240,7 +238,8 @@ class NarratorService(
      */
     fun pause() {
         stopGeneration()
-        if (narration is Slot.Working) narration = Slot.Idle
+        tracker.pause()
+        narration = tracker.slot
         release()
     }
 
@@ -252,7 +251,7 @@ class NarratorService(
         files.execute { running.cancel() }
     }
 
-    /** Does nothing, and starts no thread, when no model was ever loaded. */
+    /** Does nothing, and starts no thread, when no model was ever loaded; a model still being created is closed when its job ends. */
     private fun release() {
         if (model == null) return
         generation.execute { closeModel() }
