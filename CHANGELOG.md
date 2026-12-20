@@ -16,7 +16,7 @@ A motion pass over the whole app, and fixes from independent reviews of 0.5.0 an
 
 - Version 0.5.1 (versionCode 5). Android 8.0 or newer (minSdk 26, targetSdk 36). Permissions are the same as in 0.5.0: microphone, high-rate sensors and vibrate (the signed app also holds one internal permission of its own name that no other app can hold). No internet permission.
 - Signed APK SHA-256: `d04a3b6e1edf01b79ac2320c6eb75e61ba5ab7009d8df76a20521fe10d89c313` (1,446,131 bytes). Signing certificate SHA-256: `cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f` (the same key as 0.3.0, 0.4.0 and 0.5.0), so it installs as an update. Built from the `release/0.5.1` branch at ffaa78d (13 commits over c4b0cdc, which is 0.5.0 plus its documentation); merged to `main` as 1e2edb9 with an identical source tree, and published as the v0.5.1 release on 20 Dec 2026 at 18:13 IST.
-- 300 automated JVM tests, 0 failures (signal core 95, decision logic and wording 192, laptop tool 13). The 39 tests added since 0.5.0 are all in decision logic and wording; no existing test was edited. The screens have no automated UI tests; they were checked on an emulator.
+- 300 automated JVM tests, 0 failures (signal core 95, decision logic and wording 192, laptop tool 13). The 39 tests added since 0.5.0 are all in decision logic and wording; no existing test was edited. The screens have no automated UI tests; they were checked on an emulator, and 0.5.1 also had a short smoke test on one real phone (see Known limits); nobody has judged how smooth the motion is on a phone.
 - 0.5.0 stays published as an earlier release, with the numbers given in its own section below.
 
 ### Added
