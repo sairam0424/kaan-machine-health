@@ -13,7 +13,7 @@
 
 Kaan 0.5.1 is a prototype for Android phones. You install it from a signed APK on the GitHub release page. It has not been tried on a real running machine yet (see [section 3a](#3a-what-exists-today)).
 
-- **Release page:** https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.5.1 (version name 0.5.1, version code 5, published @@PUBLISHED_IST@@). The earlier release v0.5.0 (version code 4) stays available at https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.5.0.
+- **Release page:** https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.5.1 (version name 0.5.1, version code 5, published 20 Dec 2026 18:13 IST). The earlier release v0.5.0 (version code 4) stays available at https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.5.0.
 - **File:** `app-release.apk`, 1,446,131 bytes: https://github.com/sairam0424/kaan-machine-health/releases/download/v0.5.1/app-release.apk. The release also carries `kaan-0.5.1-sha256.txt`.
 - **Needs:** Android 8.0 (API 26) or newer, with an accelerometer and a microphone. A phone whose vibration sensor delivers less than about 95 Hz, or whose microphone records at less than 32 kHz, is told it is too slow for Kaan and cannot check machines.
 - **No account, no internet:** there is nothing to sign up for, and the app does not ask for the internet permission, so it cannot upload anything on its own (you can still share a check record as text yourself).
