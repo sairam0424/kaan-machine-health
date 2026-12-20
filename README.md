@@ -3,11 +3,71 @@
 [![ci](https://github.com/sairam0424/kaan-machine-health/actions/workflows/ci.yml/badge.svg)](https://github.com/sairam0424/kaan-machine-health/actions/workflows/ci.yml)
 
 **iQOO Builders Cup, India Edition | Track: Open Innovation | Team: Not-Human's (solo lead)**
-**Status: working prototype (19 Dec 2026). Built and tested on synthetic recordings, an emulator and a real phone (idle). Not yet validated on real machines: see [section 3a](#3a-what-exists-today).**
+**Status: working prototype, release 0.5.0 (20 Dec 2026; [get the app](#get-the-app)). Built and tested on synthetic recordings and an emulator; an earlier build was also run on one real phone (idle), and 0.5.0 has not been re-tested there. Not yet validated on real machines: see [section 3a](#3a-what-exists-today).**
 
 > Hold your phone to a pump, mill or motor for 30 seconds. Kaan learns that machine's normal, then tells you when it changes.
 
 *Kaan (कान) means "ear" in Hindi. An ustaad is the master mechanic who can tell a sick machine by its sound.*
+
+## Get the app
+
+Kaan 0.5.0 is a prototype for Android phones. You install it from a signed APK on the GitHub release page. It has not been tried on a real running machine yet (see [section 3a](#3a-what-exists-today)).
+
+- **Release page:** https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.5.0 (version name 0.5.0, version code 4, published 20 Dec 2026 03:23 IST).
+- **File:** `app-release.apk`, 1,396,979 bytes: https://github.com/sairam0424/kaan-machine-health/releases/download/v0.5.0/app-release.apk. The release also carries `kaan-0.5.0-sha256.txt`.
+- **Needs:** Android 8.0 (API 26) or newer, with an accelerometer and a microphone. A phone whose vibration sensor delivers less than about 95 Hz, or whose microphone records at less than 32 kHz, is told it is too slow for Kaan and cannot check machines.
+- **No account, no internet:** there is nothing to sign up for, and the app does not ask for the internet permission, so it cannot upload anything on its own (you can still share a check record as text yourself).
+- **Permissions, three that matter to you (and no internet):** the microphone, asked the first time a check (or a Field recording) is started, not when the app opens; high-rate sensors, a normal permission granted at install, without which Android 12 and newer limits the accelerometer to 200 Hz; and vibration, for the short buzz when a check starts and ends. The signed app also holds one internal permission of its own name (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, added by an AndroidX library), which only this app can use.
+- **Source and licence:** this repository, Apache License 2.0. To build it yourself, see [section 7a](#7a-build-test-and-run).
+
+### Check the file before you install it
+
+The SHA-256 of the 0.5.0 `app-release.apk` is:
+
+```
+f856165249fd55deef25432900a825d5b24f9eb1c6cb34c3ab891cda32a35ab4
+```
+
+Compute it on the downloaded file and compare it character by character:
+
+```
+shasum -a 256 app-release.apk                      # macOS
+sha256sum app-release.apk                          # Linux
+Get-FileHash app-release.apk -Algorithm SHA256     # Windows PowerShell
+```
+
+GitHub's record of the asset carries the same digest. A matching checksum shows that the file is the one that was published. It does not show that the app is safe, or that it has been tried on a real machine.
+
+To see which key signed it, run `apksigner verify --print-certs app-release.apk` (`apksigner` comes with the Android SDK build-tools). The signer certificate SHA-256 should be:
+
+```
+cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f
+```
+
+0.3.0, 0.4.0 and 0.5.0 are all signed with this certificate. It is the project's own signing key, not one vouched for by a store, so it shows that a file comes from the same signer as the earlier releases, not who that signer is.
+
+### Install, or update over an older version
+
+1. Download `app-release.apk` on the phone, or copy it over from a computer.
+2. Open it. Android may ask you to allow installs from the app you opened it with (the browser or the file manager). From Android 8.0 this is a setting per app, and you can turn it off again afterwards.
+3. If 0.3.0 or 0.4.0 is already installed, install over it and do not uninstall first. All three versions use the same signing certificate and 0.5.0 has the highest version code (4, against 3 and 2), so Android treats it as an update and the machines saved on the phone are kept. We checked the upgrade from 0.4.0 to 0.5.0 on an emulator, and the saved machine was kept. A direct upgrade from 0.3.0 to 0.5.0, and an upgrade of the release file on a real phone, were not checked. A unit test covers loading a check record saved before the repeat rule existed. Uninstalling deletes the saved machines: they live only on the phone and backup is switched off.
+
+## What is new in 0.5.0 (20 Dec 2026)
+
+0.5.0 changes how a check is judged. It does not change what Kaan claims: it still shows change from a machine's own normal, never a fault. The constants are in Known limits under [section 3a](#3a-what-exists-today); this is the short list.
+
+- **Knocks and voices are left out of the average.** The recording is cut into short stretches (0.5 s for vibration, 0.25 s for sound). A stretch whose level jumps far away from the stretches around it is left out of the spectrum average, together with the spectrum segments that touch it. If more than 30% of the stretches are disturbed, or too few clean segments remain, the check is refused with a try-again message and nothing is saved. A disturbance longer than about 10 stretches (5 s of vibration, 2.5 s of sound) is not caught by this test.
+- **A frozen sensor or dropped audio is refused.** All three accelerometer axes repeating one reading for 8 or more samples in a row, or the audio repeating one value for 10 ms or more, counts as stuck. When there is a signal, more than 2% stuck refuses the check, with the message "The phone returned unusable data. Try again."
+- **A first strong change waits for a repeat.** A check that would read "Clearly different" is shown as "A little different" and asks for a repeat, unless the check immediately before it, made against the machine's current normal within the previous 14 days, was also flagged.
+- **A flagged check carries an evidence line**, in English and Hindi: low (the first flagged check), medium (it repeated, but only one of vibration and sound shows it, or every frequency moved together) or strong (it repeated, both show it, and it is not a flat shift). It is a fixed rule over what the detector saw, not a probability and not written by a language model. It also appears in the text a technician shares.
+- **Start and end of a recording.** The knock test keeps its comparison window full at both ends of a recording (shifted inward, not mirrored). A ten-stretch disturbance at the very start is caught and an eleven-stretch one is not, as the tests show.
+
+**What is not verified in 0.5.0:**
+
+- No check has been recorded on a real running machine. The new rules were tried on synthetic recordings and in unit tests: 261 JVM tests pass on the release tree (core-dsp 95, domain 153, tools 13), and none of them runs a screen.
+- Every value (stretch lengths, the 30% and 2% limits, the 14 days, the evidence rule) is an initial value, not calibrated on running machines.
+- The evidence line on a freshly scored result has not been seen on a device, and the Hindi text, including that line, has not been read by a native speaker.
+- The 0.5.0 screens were checked on an emulator only. A re-test of an idle phone on a table (Realme 3 Pro) with the new engine, and a TalkBack pass, are still to do.
 
 ## 1. The problem
 
@@ -25,9 +85,9 @@ Small machines run India's livelihoods: borewell pumps, flour and rice mills, wo
 ## 3. What Kaan does
 
 1. **Check (30 seconds):** the user holds the phone against the machine. Kaan records contact vibration and sound.
-2. **Learn the normal:** the first 3 checks, taken while the machine runs normally, become that machine's own baseline. From the second check on, a check that differs strongly from the earlier ones is refused, so a bad check is unlikely to become "normal". The first check has nothing to compare with: it is guarded only by a signal floor measured on one phone (see the limits below). No labelled fault data is needed.
-3. **Score the drift:** on every later check Kaan measures how far the machine has moved from its own normal, per frequency band, and reports Normal, A little different, Clearly different, or No signal. One odd check is not a trend, so "Clearly different" is shown only when the check before it (within two weeks, against the machine's current normal) was also flagged; the first time a check looks that strong it is shown as "A little different" and asks for a repeat. A flagged check also carries an evidence line: low, medium or strong, saying whether it is the first check that stands out or a repeat, and whether vibration and sound both show it. It is a rule over what the detector saw, not a probability.
-4. **Explain:** if it has drifted, Kaan names the channel and frequency range that changed, by how many dB, and offers generic places to look first (for example "belts, coupling and loose parts"). These pointers are heuristics keyed on the frequency range; they are not findings about the machine.
+2. **Learn the normal:** the first 3 checks, taken while the machine runs normally, become that machine's own baseline. From the second check on, a check that differs strongly from the earlier ones is refused, so a bad check is unlikely to become "normal". The first check has nothing to compare with, so it is guarded by the quality checks only (including a signal floor measured on one phone; see the limits below), not by a comparison with earlier checks. No labelled fault data is needed.
+3. **Score the drift:** on every later check Kaan measures how far the machine has moved from its own normal, per frequency band, and reports Normal, A little different, Clearly different, or No signal. One odd check is not a trend, so "Clearly different" is shown only when the check before it (within two weeks, against the machine's current normal) was also flagged; the first time a check looks that strong it is shown as "A little different" and asks for a repeat. A flagged check also carries an evidence line: low, medium or strong, saying whether it is the first check that stands out or a repeat, whether vibration and sound both show it, and whether every frequency moved together (which pressing the phone differently can also do). "Strong" needs a repeat, both channels and no flat shift; a first flagged check is always "low". It is a rule over what the detector saw, not a probability.
+4. **Explain:** if it has drifted, Kaan names the channel and frequency range that changed, by how many dB, and, only when the result is "Clearly different" and the strongest change is an increase, offers a generic place to look first (for example "Look first at belts, the coupling and loose parts."). These pointers are heuristics keyed on the channel and frequency range of the strongest change; they are not findings about the machine.
 5. **Record:** Kaan builds a one-page record (machine, today's result, recent history) that the technician can share as text. Reading the motor nameplate with the camera is planned, not built.
 
 **What we claim and what we do not.** Kaan detects *change from a machine's own normal*. It does not diagnose faults, and it does not replace a mechanic. It tells the owner when to call one.
@@ -39,17 +99,17 @@ Small machines run India's livelihoods: borewell pumps, flour and rice mills, wo
 | Signal core in pure Kotlin: FFT, Welch spectra, band powers, anti-aliasing, quality gate | Nameplate scan with the camera |
 | Per-machine baseline, drift scoring, baseline consistency check | On-device LLM wording (today the text is fixed English and Hindi templates) |
 | Android app (Kotlin, Jetpack Compose): onboarding, a sample machine, guided 30-second check with live signal meters, result with what changed, history and trend chart, share, an About and limits screen, English / Hindi, light and dark | Placement guidance and per-placement baselines (today: one baseline per machine, "use the same spot") |
-| Lab screen to record raw field data, and a laptop tool that analyses it with the same code | PDF export |
+| Field recording screen to record raw field data, and a laptop tool that analyses it with the same code | PDF export |
 | Knock, voice and frozen-sensor handling: disturbed stretches are left out of the average, and a recording with more than 30% disturbed stretches or more than 2% frozen readings is refused; "Clearly different" needs a flagged check before it; an evidence line on flagged checks | A test of whether a learned audio model beats the current detector, on real recordings |
-| 261 automated tests; runs on an emulator and on a real phone | Calibration and validation on real machines (due before the final) |
+| 261 automated tests; 0.5.0 runs on an emulator, and earlier builds ran on one real phone (idle) | Calibration and validation on real machines (due before the final) |
 
 Known limits, stated plainly:
 
-- **The decision thresholds are initial values, not calibrated.** Independent review simulations suggest a healthy machine may show "a little different" fairly often if hand placement varies by about 3 dB. Calibrating them on real recordings is the next step; the laptop tool has a `scatter` command for exactly that.
+- **The decision thresholds are initial values, not calibrated.** Independent review simulations suggest a healthy machine may show "a little different" fairly often if hand placement varies by about 3 dB. Calibrating them on real recordings is the next step; the laptop tool has a `scatter` command that measures how much repeat checks of an unchanged machine differ band by band (to check the 2 dB spread floor) and an `evaluate` command that scores recordings against a baseline with the current thresholds.
 - **The knock, voice, frozen-sensor and repeat rules use initial values from other fields, not from running machines.** A stretch of 0.5 s (vibration) or 0.25 s (sound) counts as disturbed when its level differs from the median of the 21 stretches around it (itself included; shifted inward at the two ends so none is counted twice) by more than half of that median and by more than three robust standard deviations. A recording is refused when more than 30% of its stretches are disturbed, or fewer than half of its spectrum segments stay clean, or (when there is a signal) more than 2% of the vibration sits in runs of 8 or more samples in which all three accelerometer axes repeat one reading, or more than 2% of the audio sits in runs of 10 ms or more in which it repeats one value. A disturbance longer than about 10 stretches (5 s of vibration, 2.5 s of sound) is not flagged by this test; a strong one is caught only by the older steadiness test. All of these were checked on synthetic recordings only, and whether the frozen-sensor test can misfire on a phone with a coarser accelerometer is untested (the sensor's resolution is not recorded yet). In our own simulation of the decision rules (independent per-band scatter of 1 dB plus a flat placement shift of 3 dB that differs on every check, so a model and not a measurement; the simulation script is not kept in this repository, so these figures cannot be reproduced from it), a healthy machine with three baseline checks showed "Clearly different" on about 4.8% of single checks and about 1.8% with the repeat rule, and "a little different" or worse on about 23% of single checks and about 7% of two in a row. A hold that is wrong the same way every time defeats the rule. The trend chart plots the raw score, so a first strong change sits above the "clearly different" line under an "a little different" marker until a repeat confirms it. The per-axis energy share that the laptop tool prints is logged only; it does not affect any result.
-- **Nothing has been recorded on a real running machine yet.** The emulator has no real vibration or sound, so a successful check is covered by tests only. On a real phone (Realme 3 Pro, Android 11) we measured that the accelerometer delivers about 400 Hz, the 48 kHz microphone works, and an idle phone on a table shows a vibration floor of about 0.04 m/s². The vibration quality gate now uses that floor: while Kaan learns a machine's normal, a recording within 1.5x of it is refused ("no machine signal"), so a stopped machine cannot become "normal"; and a still phone is no longer told it "moved too much", because steadiness is not judged on sensor noise. The 0.04 and the 1.5 come from one phone at one sensor rate, and the 1.5 is a judgement, not a calibrated value; none of this says anything yet about a running machine.
-- **The signal floor will differ on other phones.** A sensor roughly 1.6x noisier than the Realme's would let a stopped machine pass the learning gate, and a very quiet but running machine (a small fan) can be refused as "no machine signal". The planned fix is a one-time idle calibration on each phone, not built yet. Scoring a later check keeps the lower gate on purpose, so a machine that was switched off is recorded; on a real phone that usually shows as "clearly different, lower than normal" rather than "no signal", because a stopped phone still has its own noise.
-- **The automated tests cover the signal and decision code, not the screens.** The 261 tests are JVM tests of the signal core, the decision logic, the wording and the laptop tool. The Compose screens, the permission flow, Back-button behaviour, screen-reader announcements and the live "very little vibration" hint on a phone are checked by hand on a device and an emulator, not by an automated UI test; the live hint's timing and the sample-machine guard in the app controller have no automated test. All test recordings are synthetic or phone-noise; none is a real running machine.
+- **Nothing has been recorded on a real running machine yet.** The emulator has no real vibration or sound, so a successful check is covered by tests only. On a real phone (Realme 3 Pro, Android 11) we measured that the accelerometer delivers about 400 Hz, the 48 kHz microphone works, and an idle phone on a table shows a vibration floor of about 0.04 m/s². The vibration quality gate now uses that floor: while Kaan learns a machine's normal, a recording below 1.5x of it (0.06 m/s²) is rejected as too quiet (the app says "Kaan felt almost no vibration, about what the phone gives off lying still"), so a stopped machine cannot become "normal"; and a still phone is no longer told it "moved too much", because steadiness is not judged on sensor noise. The 0.04 and the 1.5 come from one phone at one sensor rate, and the 1.5 is a judgement, not a calibrated value; none of this says anything yet about a running machine. The other quality-gate values are placeholders as well: the minimum level when scoring a later check (0.003 m/s² for vibration, 0.002 of full scale for sound), the steadiness limit (the standard deviation of the one-second levels may be at most half of their mean) and the clipping limit (more than 0.1% of the sound samples at or near full scale refuses the check). The microphone has no learning floor of its own, only that placeholder minimum.
+- **The signal floor will differ on other phones.** A sensor roughly 1.6x noisier than the Realme's would let a stopped machine pass the learning gate, and a very quiet but running machine (a small fan) can be rejected as too quiet. The planned fix is a one-time idle calibration on each phone, not built yet. Scoring a later check keeps the lower gate on purpose, so a machine that was switched off is recorded. "No signal" appears only when the average band level falls by 15 dB or more in both vibration and sound. A smaller drop is scored like any other change: the first such check reads "A little different", and "Clearly different" only after a repeat. Which of these a switched-off machine produces on a real phone has not been tested (a stopped phone still has its own noise).
+- **The automated tests cover the signal and decision code, not the screens.** The 261 tests are JVM tests of the signal core, the decision logic, the wording and the laptop tool. The Compose screens, the permission flow, Back-button behaviour and the live "very little vibration" hint on a phone are checked by hand on a device and an emulator, not by an automated UI test. Screen-reader (TalkBack) behaviour has not been tested on a device yet. The live hint's timing and the sample-machine guard in the app controller have no automated test. All test recordings are synthetic or phone-noise; none is a real running machine.
 - **The Hindi text has not been read by a native speaker.**
 - **A change can have many causes** (a different press, a neighbouring machine, load). Kaan says what changed, not why.
 
@@ -59,16 +119,19 @@ Known limits, stated plainly:
 |---|---|
 | Accelerometer (asks for 500 Hz; the Realme 3 Pro delivered about 400 Hz) | Contact vibration of the machine body |
 | Microphone | Airborne sound of the machine |
-| Haptics | Short buzz when recording starts and ends |
-| Local storage | Per-machine baseline and health history, fully offline |
+| Haptics | A 60 ms buzz when recording starts and a 200 ms buzz when it ends |
+| Local storage | Per-machine baseline and check history, fully offline |
 | Camera (planned) | Reads the motor nameplate |
 | On-device NPU / GPU (planned) | A small on-device LLM for wording; not in the prototype |
 
-Everything runs on the phone. It works in fields and mills with no signal, and nothing is uploaded: the app has no internet permission. Ordinary checks keep only the machine's spectra and history, never a recording. The Lab screen is the exception: it saves a raw microphone and accelerometer recording on request, tells the user so, and has a "Delete all recordings" button.
+Everything runs on the phone. It works in fields and mills with no signal, and nothing is uploaded: the app has no internet permission. The app's own manifest declares three permissions: `RECORD_AUDIO` (asked the first time a check or a Field recording is started), `HIGH_SAMPLING_RATE_SENSORS` (a normal permission, granted at install) and `VIBRATE`; there is no `INTERNET`. The merged manifest of the signed APK also holds one internal signature-level permission named after the app (`app.kaan.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, added by an AndroidX library), which no other app can hold. It also declares an accelerometer and a microphone as required hardware, and sets `allowBackup=false`, which opts the app out of Android backup. Ordinary checks keep only the machine's spectra and history, never a recording. The Field recording screen (called the Lab screen in the code) is the exception: it saves a raw microphone and accelerometer recording on request, tells the user so, and has a "Delete all recordings" button.
 
 ## 5. AI approach
 
-- **Per-machine baseline (built):** the vibration and sound are reduced to band levels in overlapping log-spaced frequency bands (vibration: the three axes summed, so the phone's orientation does not matter). Each machine keeps the band levels of its first 3 healthy checks, and later checks are scored per band against their mean and spread. This is the "normal-only" setting studied in the DCASE anomalous-sound benchmarks. There is one baseline per machine, so the user is asked to press the phone in the same spot each time.
+Plainly: the detector that is built is a per-machine statistical baseline (band levels compared with the mean and spread of the machine's own first 3 checks), not a trained neural network. Nothing is learned beforehand from other machines. The learned-model parts are planned and marked as planned below.
+
+- **Per-machine baseline (built):** the vibration and sound are reduced to band levels in overlapping log-spaced frequency bands (vibration: the three axes summed, so the phone's orientation does not matter). Each machine keeps the band levels of its first 3 checks, taken while it runs normally, and later checks are scored per band against their mean and spread. This is the "normal-only" setting studied in the DCASE anomalous-sound benchmarks (the setting is the same; Kaan's own method has not been run on DCASE or MIMII data). There is one baseline per machine, so the user is asked to press the phone in the same spot each time.
+- **Robust capture and the repeat rule (built, 0.5.0):** before band levels are averaged, Kaan looks for knocks, touches and voices. It measures the level of each short stretch of the recording (0.5 s of vibration, 0.25 s of sound) and, with a standard robust outlier test (a Hampel rule: the level of each stretch against the median of the stretches around it), leaves out any stretch that jumps away from them, together with the spectrum segments it touches. A recording is refused when too much of it was disturbed, or (when there is a signal) when a frozen sensor or dropped audio shows up as one repeated reading. After scoring, a check that would read "Clearly different" is shown as "A little different" unless the check immediately before it (made against the machine's current normal, within 14 days) was also flagged, and every flagged check gets a low, medium or strong evidence line. That line follows a fixed rule over what the detector saw: how many checks in a row stand out, and whether vibration and sound both show it. None of this is a trained model. It is classical signal statistics, the evidence line is not a probability, and the values are initial ones tried on synthetic recordings only (see Known limits).
 - **Languages (built):** Hindi and English text from fixed templates. The Hindi has not been reviewed by a native speaker.
 - **On-device LLM (planned, not in the prototype):** a small model (Gemma-class, LiteRT-LM on the GPU) could turn drift scores into wording and a work order. The drift score would still come from the signal model, never from the LLM. The test phone for this project cannot run such a model, so templates stay the default.
 
@@ -87,16 +150,18 @@ These choices come from published evidence we reviewed, not from assumption.
 | Day | Goal | Status |
 |---|---|---|
 | 1 | Sensing and recording pipeline, feature extraction | Done (steady-placement haptic guide dropped; start and end buzz only) |
-| 2 | Baseline learning and drift scoring | Done on synthetic signals; tested on a fan, motor or washing machine: **not yet** |
+| 2 | Baseline learning and drift scoring | Done on synthetic signals. v0.5.0 (20 Dec) added knock, voice and frozen-sensor handling and a rule that a first strong change waits for a repeat. Tested on a running fan, motor or washing machine: **not yet** |
 | 3 | Explanation templates, record page | Done. Nameplate scan and LLM wording: **not built** |
-| 4 | **Field test on at least 3 real pumps or mills.** Report results, including misses | **Not yet** |
-| 5 | Polish, offline test, team video | In progress |
+| 4 | **Field test on at least 3 real pumps or mills.** Report results, including misses | **Not done.** As of 20 Dec 2026 no check has been recorded on a real running machine |
+| 5 | Polish, offline test, team video | UI polish shipped in v0.4.0 and the capture rules in v0.5.0 (20 Dec). A TalkBack pass and the idle-phone retest on the Realme 3 Pro are still to do. The app has no internet permission, so it cannot use a network. Team video and the other submission links are due 20 Dec 23:59 IST |
 
 Stack: Kotlin and Jetpack Compose. The signal core, domain logic and laptop tool are plain JVM modules, so the same code runs on the phone and on a laptop. (The first plan said React Native / Expo; it changed because high-rate sensing and raw audio capture are simpler and more predictable in native Android.)
 
+Releases so far, all signed with the same certificate (dates in IST): v0.3.0 (19 Dec), v0.4.0 (20 Dec, the two UI lines merged) and v0.5.0 (20 Dec, robust capture: knocks and voices left out of the average, frozen-sensor and dropout refusal, a first strong change shown as "A little different" until a repeat agrees, a low, medium or strong evidence line in English and Hindi). v0.5.0 was gated on 261 JVM tests (95 core-dsp, 153 domain, 13 tools) with no failures; there is no automated UI test.
+
 ## 7a. Build, test and run
 
-Requires JDK 21 and the Android SDK (platform 37, build-tools 36). Put `sdk.dir=<path>` in `local.properties` or set `ANDROID_HOME`.
+Built and tested in CI with JDK 21 (the code targets Java 17) and the Android SDK (platform 37, build-tools 36). Put `sdk.dir=<path>` in `local.properties` or set `ANDROID_HOME`. The app is versionName 0.5.0 (versionCode 4), with minSdk 26 (Android 8.0), targetSdk 36 and compileSdk 37; the build uses Gradle 9.3.1 (from the wrapper), Android Gradle Plugin 9.1.1 and Kotlin 2.2.10.
 
 ```
 ./gradlew :core-dsp:test :domain:test :tools:test   # 261 tests, no phone needed
@@ -106,47 +171,57 @@ Requires JDK 21 and the Android SDK (platform 37, build-tools 36). Put `sdk.dir=
 ./gradlew :tools:run --args="scatter <healthy-folders...>"   # how much healthy repeats differ
 ```
 
-Field recordings come from the app's Lab screen. They are saved under `/sdcard/Android/data/app.kaan/files/captures` and can be analysed with the commands above. Getting them off the phone: `adb pull` of that folder is refused for the adb shell user on some Android 11+ builds (it was refused on the API 30 emulator until `adb root`), so check your phone first; the Lab screen's recordings can also be copied over USB file transfer where the phone allows it.
+**Release build.** `./gradlew :app:assembleRelease` builds the release app with R8 code shrinking and resource shrinking on (`app/build.gradle.kts`). The signing key is never read from the repository. The build signs the release only when the environment variable `KAAN_KEYSTORE_FILE` is set, and then reads the key store password, key alias and key password from `KAAN_KEYSTORE_PASSWORD`, `KAAN_KEY_ALIAS` and `KAAN_KEY_PASSWORD`. Without `KAAN_KEYSTORE_FILE` the release app is produced unsigned and cannot be installed. A phone accepts an update only if it is signed with the same certificate as the installed copy; v0.3.0, v0.4.0 and v0.5.0 share one (SHA-256 `cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f`). The signed v0.5.0 `app-release.apk` on the GitHub release is 1,396,979 bytes with SHA-256 `f856165249fd55deef25432900a825d5b24f9eb1c6cb34c3ab891cda32a35ab4`; a checksum file, `kaan-0.5.0-sha256.txt`, is attached to the same release.
+
+Continuous integration (`.github/workflows/ci.yml`) runs the three test tasks above and `:app:assembleDebug` on every push to `main` and every pull request, on JDK 21; it does not build or sign a release.
+
+Field recordings come from the app's Field recording screen (called the Lab screen in the code), opened from the menu on the machine list. Each one is 30 seconds of raw accelerometer and microphone data. It is not scored against any machine's normal; the screen shows only a short summary of signal level and quality. The newest 80 recordings are kept and older ones are deleted automatically, and the screen has a "Delete all recordings" button. They are saved under `/sdcard/Android/data/app.kaan/files/captures` and can be analysed with the commands above. Getting them off the phone: `adb pull` of that folder is refused for the adb shell user on some Android 11+ builds (it was refused on the API 30 emulator until `adb root`), so check your phone first; the Field recording screen's recordings can also be copied over USB file transfer where the phone allows it.
 
 ## 8. Validation we will publish
 
-- Detection results on at least 3 real machines, with false alarms and misses shown.
+- Detection results on at least 3 real machines, with false alarms and misses shown. Not done yet: no check has been recorded on a real running machine.
 - Time to first useful result for a new machine.
 - Battery and heat during a 30-second check and during a 10-check session.
-- Interviews with about 10 technicians or owners about whether a check record changes what they do.
+- Interviews with five to ten technicians or owners about whether a check record changes what they do.
 
 ## 9. Business viability
 
 - **Technician-led distribution:** technicians pay a small monthly fee to run unlimited checks and issue check records to their customers.
-- **Extensions:** equipment lenders, insurers, and dealers who want machine-health history.
+- **Extensions:** equipment lenders, insurers, and dealers who want a record of each machine's checks.
 - **Why it can stay cheap:** no hardware to ship, no cloud inference cost, nothing to install on the machine.
 - These are hypotheses to test during the prototype week, not results.
 
 ## 10. How it differs from what exists
 
 - **Dedicated industrial sensors:** accurate but costly and installed per machine. Kaan uses the phone the technician already owns.
-- **Home-appliance sound apps:** target smart-home users and plug control. Kaan targets technicians and livelihood machines, fuses contact vibration with sound, and keeps a per-machine history.
-- **General anomaly-sound research:** needs lab microphones. Kaan is built and tested on a commodity phone.
+- **Home-appliance sound apps:** target smart-home users and plug control. Kaan targets technicians and livelihood machines, records contact vibration and sound together, and keeps a per-machine history.
+- **General anomaly-sound research:** needs lab microphones. Kaan runs on a commodity phone; so far it has been checked on an emulator and on an idle real phone, not on a running machine.
 
 ## 11. Risks and how we handle them
 
 | Risk | Handling |
 |---|---|
-| Drift score is noisy on some machines | Per-machine baseline from 3 checks with a floor on the spread; poor recordings and inconsistent baseline checks are refused. Calibration on real machines is still to do; publish misses |
-| Placement changes the signal | The app asks for the same spot each time, and a flat shift across all frequencies is flagged as "may be placement". No placement marker or per-placement baseline yet |
+| Drift score is noisy on some machines | Per-machine baseline from 3 checks with a floor on the spread; poor recordings and inconsistent baseline checks are refused. Since v0.5.0, knocks and voices are left out of the average, a recording with a frozen sensor or too many disturbed stretches is refused, and a first strong change is shown as "A little different" until a repeat agrees. Calibration on real machines is still to do; publish misses |
+| A knock, a voice or a frozen sensor during a check | Short stretches that jump away from their neighbours are left out of the average. A recording with more than 30% disturbed stretches, too few clean segments, or (when there is a signal) more than 2% frozen or dropped readings is refused, and nothing is saved. The values are initial and were tried on synthetic recordings only. The same rule could leave out a real short burst from the machine itself (not tested), and a long or steady disturbance can still pass: see Known limits |
+| Placement changes the signal | The app asks for the same spot each time, and when every frequency band moved about the same, the result adds a note that pressing the phone differently can do this and asks for a repeat held the same way. No placement marker or per-placement baseline yet |
 | Android limits background sensing | Foreground check by design |
 | LLM output quality in Hindi is unproven | No LLM in the prototype: fixed Hindi and English templates (Hindi still needs a native read) |
 | Overclaiming | No diagnosis claims; the app says what changed, not why |
+| Signal floor measured on one phone | While Kaan learns a machine's normal it refuses a recording whose vibration RMS is below 1.5 times 0.04 m/s² (0.06 m/s²), a floor measured on one Realme 3 Pro lying still on a table. Other phones may differ, so a stopped machine could pass on a noisier phone, or a very quiet running machine be refused. A one-time idle calibration per phone is planned, not built |
 
 ## 11a. Design of the app
 
 The interface was designed from five evidence reviews, and each rule below traces to what survived verification there:
 
-- **Status never rests on colour alone.** Every state is a different shape with a mark and a word (circle and tick: normal; triangle and bang: a little different; diamond and bang: clearly different; open ring: no signal). The same shapes mark the trend chart, and the two threshold lines differ by dash pattern as well as colour. (WCAG 1.4.1, Android accessibility guidance.)
-- **Large, bilingual, one thumb.** 56 dp buttons and tiles, a 56 dp language switch, a 64 dp primary action pinned to the bottom, 18 sp main text with about 1.5x line height for Devanagari, and an English / Hindi switch on every screen except the live recording. The Hindi text is still unreviewed by a native speaker.
+- **Status never rests on colour alone.** Every state is a different shape with a mark and a word (circle and tick: normal; triangle and bang: a little different; diamond and bang: clearly different; open ring: no signal, and the same open ring also marks a refused check that saved nothing). The same shapes mark the trend chart, and the two threshold lines differ by dash pattern as well as colour. (WCAG 1.4.1, Android accessibility guidance.)
+- **Large, bilingual, one thumb.** Buttons and tiles at least 56 dp tall, a language switch at least 56 dp tall, a primary action at least 64 dp tall pinned to the bottom, 18 sp for the main text and 16 sp for most other body text (dates and small details are 14 sp; the "of 30 seconds" caption inside the recording ring drops to 12 sp on short screens), all at about 1.5x line height so Devanagari marks have room, and an English / Hindi switch on every screen except the check in progress (countdown, recording and analysing); the Field recording screen is in English apart from its privacy notice. The Hindi text is still unreviewed by a native speaker.
 - **Guided capture.** A drawn placement picture, a countdown ring, then a progress ring with live vibration and sound meters and a gentle hint if no vibration is felt. A rejected check says which channel failed and why, and nothing is saved.
 - **Honest results.** The answer comes first in plain words, then what changed per frequency band with a direction arrow and dB. A flagged check asks for a repeat before anyone acts, and every scored result screen states that Kaan can raise false alarms and miss real problems, and says the "look first" pointers are guesses from the frequency range.
-- **A way in without a machine.** A clearly labelled sample machine (example data, cannot be checked) lets anyone see a full result, the trend and the history. The microphone permission is asked only when the first check is recorded.
+- **A way in without a machine.** A clearly labelled sample machine (example data, cannot be checked) lets anyone see a full result, the trend and the history; "See a sample machine" is pinned under "Add machine" at the bottom of the home screen until the sample machine is in the list. The microphone permission is asked the first time a check (or a Field recording) is started, not at install or first launch.
+
+## 11b. Third-party software in the app
+
+Kaan's own code is Apache-2.0 (see `LICENSE`). The app also ships these libraries, all under the Apache License 2.0: Jetpack Compose (BOM 2026.12.00: UI, Foundation, Material 3), AndroidX Activity Compose 1.13.0 and AndroidX Core KTX 1.20.0, the Kotlin standard library, and kotlinx.serialization JSON 1.9.0. The laptop tool and the tests add only Kotlin's own test library. The app has no internet permission, so none of these libraries can reach a network from the phone.
 
 ## 12. References
 
