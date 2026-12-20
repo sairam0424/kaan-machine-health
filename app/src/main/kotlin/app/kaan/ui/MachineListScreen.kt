@@ -49,6 +49,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
@@ -60,6 +61,7 @@ import app.kaan.domain.Language
 import app.kaan.domain.HomeSummary
 import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
+import app.kaan.domain.MachineNames
 import app.kaan.ui.components.Chevron
 import app.kaan.ui.components.ExampleChip
 import app.kaan.ui.components.KCard
@@ -70,6 +72,7 @@ import app.kaan.ui.components.ScreenFrame
 import app.kaan.ui.components.SectionTitle
 import app.kaan.ui.components.StatusPill
 import app.kaan.ui.components.TextAction
+import app.kaan.ui.motion.enterRise
 import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.StatusGlyph
 
@@ -80,6 +83,21 @@ private val CHOICE_TICK_SIZE = 16.dp
 private val CHOICE_TICK_INSET = 4.dp
 private val CHOICE_LABEL_PADDING = 8.dp
 private val STEP_CIRCLE_MIN_SIZE = 40.dp
+
+/**
+ * A name wraps to this many lines on a list card and then ends in an ellipsis; a screen reader still reads all of it.
+ * Three lines, not two, so at a large text size two names that differ only at the end (a trailing number) still look different.
+ */
+private const val NAME_MAX_LINES = 3
+
+/**
+ * Entrance order, top to bottom. With machines, the summary is first and each card follows it by its place in the
+ * list. On first run the hero comes first, then the steps one after another, then the closing note and the sample
+ * button together: four steps in all, so the whole screen is in within about 370 ms.
+ */
+private const val HERO_RISE_INDEX = 0
+private const val FIRST_STEP_RISE_INDEX = 1
+private const val LAST_FIRST_RUN_RISE_INDEX = 3
 
 /** Home order, most in need first. The example machine is always last. */
 private const val RANK_CHANGED = 0
@@ -127,7 +145,9 @@ fun MachineListScreen(c: AppController) {
             // Pinned here, not at the end of the list: with no machine at hand it is the only way in, so it must
             // be visible at every screen height and text size.
             if (machines.none { it.isSample }) {
-                TextAction(Ui.t(lang, "See a sample machine", "सैंपल मशीन देखें"), onClick = c::openSample)
+                // On first run it arrives with the last of the blocks above it; with machines on file it is just there.
+                val entrance = if (machines.isEmpty()) Modifier.enterRise(LAST_FIRST_RUN_RISE_INDEX) else Modifier
+                TextAction(Ui.t(lang, "See a sample machine", "सैंपल मशीन देखें"), onClick = c::openSample, modifier = entrance)
             }
         },
     ) {
@@ -232,7 +252,7 @@ private fun Summary(machines: List<Machine>, lang: Language) {
 @Composable
 private fun EmptyHome(c: AppController, lang: Language) {
     Column(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
+        Modifier.enterRise(HERO_RISE_INDEX).fillMaxWidth().padding(top = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Dimens.gap),
     ) {
@@ -252,7 +272,7 @@ private fun EmptyHome(c: AppController, lang: Language) {
             textAlign = TextAlign.Center,
         )
     }
-    SectionTitle(Ui.t(lang, "How it works", "यह कैसे काम करता है"))
+    SectionTitle(Ui.t(lang, "How it works", "यह कैसे काम करता है"), Modifier.enterRise(FIRST_STEP_RISE_INDEX))
     Step(1, Ui.t(lang, "Add the machine", "मशीन जोड़ें"), Ui.t(lang, "A name and a type is enough.", "बस नाम और प्रकार काफ़ी है।"))
     Step(2, Ui.t(lang, "Teach it its normal", "उसकी सामान्य स्थिति सिखाएँ"),
         Ui.t(lang, "Record ${CheckEngine.BASELINE_CHECKS} checks while it sounds and feels as it usually does.",
@@ -263,13 +283,16 @@ private fun EmptyHome(c: AppController, lang: Language) {
             "पास में मशीन नहीं है? नीचे का सैंपल बटन दिखाता है कि नतीजे कैसे दिखते हैं। यह उदाहरण का डेटा है, रिकॉर्डिंग नहीं।"),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.enterRise(LAST_FIRST_RUN_RISE_INDEX),
     )
 }
 
 /** One how-it-works step, read by a screen reader as a single item (number, title and detail together). */
 @Composable
 private fun Step(number: Int, title: String, detail: String) {
-    Row(Modifier.mergedRow(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Step 1 arrives with its heading; the next two follow, and the last lands with the closing note.
+    val rise = Modifier.enterRise(minOf(FIRST_STEP_RISE_INDEX + number - 1, LAST_FIRST_RUN_RISE_INDEX))
+    Row(rise.mergedRow(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             // A minimum, not a fixed size: at large text the circle grows into a pill instead of clipping the digit.
             Modifier.defaultMinSize(STEP_CIRCLE_MIN_SIZE, STEP_CIRCLE_MIN_SIZE).clip(CircleShape)
@@ -306,13 +329,25 @@ private fun RealMachineCard(machine: Machine, lang: Language, onClick: () -> Uni
                 LearningGlyph(done = machine.baselineChecks, total = CheckEngine.BASELINE_CHECKS)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(Ui.machineName(machine, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                MachineNameText(machine, lang)
                 Text(machineSubtitle(machine, lang), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Chevron()
         }
         MachineStateLine(machine, lang)
     }
+}
+
+/** The machine's name on a list card: at most [NAME_MAX_LINES] lines, so one long name cannot push its card off the screen. */
+@Composable
+private fun MachineNameText(machine: Machine, lang: Language) {
+    Text(
+        Ui.machineName(machine, lang),
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = NAME_MAX_LINES,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 private fun machineSubtitle(machine: Machine, lang: Language): String {
@@ -363,7 +398,7 @@ private fun SampleMachineCard(machine: Machine, lang: Language, onClick: () -> U
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(Ui.machineName(machine, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                MachineNameText(machine, lang)
             }
             Chevron()
         }
@@ -432,25 +467,47 @@ private fun AddMachineDialog(lang: Language, onDismiss: () -> Unit, onAdd: (Stri
 }
 
 /**
- * The name field: each word starts with a capital. The keyboard's Done key only closes the keyboard (it clears
- * focus); it never adds the machine, because a user who taps Done to put the keyboard away has not chosen a
- * type yet. The Add button is the only way to submit.
+ * The line under the name field: what turns Add on while it is empty, and why typing has stopped once the name has
+ * reached the limit or the limit just cut something off ([wasCut]; the cut can leave the name shorter than the limit,
+ * because it never splits a letter). Null otherwise. The Hindi line gives no number: the limit counts characters, and
+ * every vowel sign counts as one, so it is not a number of the letters a reader sees.
+ */
+private fun nameHint(lang: Language, name: String, wasCut: Boolean): String? = when {
+    // A greyed-out Add with no reason is a dead end: say what turns it on.
+    name.isBlank() -> Ui.t(lang, "Type a name to turn on Add.", "जोड़ें चालू करने के लिए नाम लिखें।")
+    wasCut || name.length >= MachineNames.MAX_CHARS -> Ui.t(
+        lang,
+        "A name can have up to ${MachineNames.MAX_CHARS} characters.",
+        "नाम इससे लंबा नहीं हो सकता।",
+    )
+    else -> null
+}
+
+/**
+ * The name field: each word starts with a capital, and the name stops at [MachineNames.MAX_CHARS] characters, cut on a
+ * letter boundary by [MachineNames.cut]. The keyboard's Done key only closes the keyboard (it clears focus); it never
+ * adds the machine, because a user who taps Done to put the keyboard away has not chosen a type yet. The Add button is
+ * the only way to submit.
  */
 @Composable
 private fun NameField(lang: Language, name: String, onChange: (String) -> Unit) {
     // Read here, inside the dialog's own composition, so it is the dialog window's focus manager.
     val focusManager = LocalFocusManager.current
+    // True when the last edit was cut short, so the limit line also shows when a key press was refused but the name is under the limit.
+    var wasCut by remember { mutableStateOf(false) }
+    val hint = nameHint(lang, name, wasCut)
     OutlinedTextField(
         value = name,
-        onValueChange = onChange,
+        onValueChange = { typed ->
+            val kept = MachineNames.cut(typed, MachineNames.MAX_CHARS)
+            wasCut = kept != typed
+            onChange(kept)
+        },
         label = { Text(Ui.t(lang, "Name", "नाम")) },
         placeholder = { Text(Ui.t(lang, "for example, Borewell pump", "जैसे, बोरवेल पंप")) },
-        // A greyed-out Add with no reason is a dead end: say what turns it on.
-        supportingText = if (name.isBlank()) {
-            { Text(Ui.t(lang, "Type a name to turn on Add.", "जोड़ें चालू करने के लिए नाम लिखें।")) }
-        } else {
-            null
-        },
+        // Always one line tall (a blank line when there is no hint), so the dialog does not resize as the hint comes and goes.
+        // It is a polite live region: when the limit stops the typing, a screen reader says why.
+        supportingText = { Text(hint ?: " ", modifier = Modifier.announce()) },
         textStyle = MaterialTheme.typography.bodyLarge,
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.Words),

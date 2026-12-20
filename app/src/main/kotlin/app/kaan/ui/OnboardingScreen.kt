@@ -1,6 +1,14 @@
 package app.kaan.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,12 +18,16 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.kaan.AppController
@@ -28,8 +40,17 @@ import app.kaan.ui.components.PrimaryButton
 import app.kaan.ui.components.ScreenFrame
 import app.kaan.ui.components.StepDots
 import app.kaan.ui.components.TextAction
+import app.kaan.ui.motion.LocalReduceMotion
+import app.kaan.ui.motion.Motion
+import app.kaan.ui.theme.Dimens
 
 private const val PAGES = 3
+
+/** How far a page travels while it slides in, in the direction the user is moving. */
+private val PAGE_SLIDE_DISTANCE = 24.dp
+
+/** The new page waits for the old one to leave, so the two are never readable on screen together. */
+private const val PAGE_ENTER_DELAY_MS = Motion.EXIT_MS
 
 /**
  * Three short pages shown once: pick a language, see how a check is taken, and read what Kaan can
@@ -41,6 +62,9 @@ private const val PAGES = 3
 fun OnboardingScreen(c: AppController) {
     val lang = c.language
     var page by remember { mutableIntStateOf(0) }
+    // The mark's draw-in is the signature moment: it plays once, not again when Back returns to page 1.
+    var hasLeftWelcome by remember { mutableStateOf(false) }
+    LaunchedEffect(page) { if (page > 0) hasLeftWelcome = true }
     BackHandler(enabled = page > 0) { page -= 1 }
 
     ScreenFrame(
@@ -70,22 +94,63 @@ fun OnboardingScreen(c: AppController) {
             modifier = Modifier.padding(top = 4.dp),
             description = Ui.t(lang, "Page ${page + 1} of $PAGES", "$PAGES में से पन्ना ${page + 1}"),
         )
-        when (page) {
-            0 -> Welcome(c, lang)
-            1 -> HowItWorks(lang)
-            else -> WhatToExpect(lang)
+        OnboardingPages(page = page, c = c, lang = lang, animateMark = !hasLeftWelcome)
+    }
+}
+
+/**
+ * The page body. Moving on slides the new page in from the end by 24 dp while it fades in, going back
+ * mirrors that, and the old page fades out first. A page that is leaving is hidden from a screen reader,
+ * so only the page that arrived is read. With motion reduced the pages simply swap.
+ */
+@Composable
+private fun OnboardingPages(page: Int, c: AppController, lang: Language, animateMark: Boolean) {
+    val isReduced = LocalReduceMotion.current
+    val slidePx = with(LocalDensity.current) { PAGE_SLIDE_DISTANCE.roundToPx() }
+    AnimatedContent(
+        targetState = page,
+        modifier = Modifier.fillMaxWidth(),
+        transitionSpec = { pageTransition(isForward = targetState > initialState, slidePx = slidePx, isReduced = isReduced) },
+        contentAlignment = Alignment.TopStart,
+        label = "onboardingPage",
+    ) { shown ->
+        Column(
+            Modifier.fillMaxWidth().hiddenWhile(isLeaving = shown != page),
+            verticalArrangement = Arrangement.spacedBy(Dimens.gap),
+        ) {
+            when (shown) {
+                0 -> Welcome(c, lang, animateMark)
+                1 -> HowItWorks(lang)
+                else -> WhatToExpect(lang)
+            }
         }
     }
 }
 
+/** Fade-through with a short slide. No size animation: the pages are top-aligned, so nothing moves when the height changes. */
+private fun pageTransition(isForward: Boolean, slidePx: Int, isReduced: Boolean): ContentTransform {
+    if (isReduced) return ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+    val offsetX = if (isForward) slidePx else -slidePx
+    val enter = slideInHorizontally(tween(Motion.ENTER_MS, PAGE_ENTER_DELAY_MS, Motion.Enter)) { offsetX } +
+        fadeIn(tween(Motion.ENTER_MS, PAGE_ENTER_DELAY_MS, Motion.Enter))
+    val exit = fadeOut(tween(Motion.EXIT_MS, easing = Motion.Exit))
+    return ContentTransform(enter, exit, sizeTransform = null)
+}
+
+/** Takes a leaving page out of the semantics tree; the page stays drawn until its fade ends. */
+private fun Modifier.hiddenWhile(isLeaving: Boolean): Modifier =
+    if (isLeaving) clearAndSetSemantics { } else this
+
 @Composable
-private fun Welcome(c: AppController, lang: Language) {
+private fun Welcome(c: AppController, lang: Language, animateMark: Boolean) {
+    // Fixed when this page first appears, so a flag that flips mid-draw-in cannot cut the mark short.
+    val drawInMark = remember { animateMark }
     Column(
         Modifier.fillMaxWidth().padding(top = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        KaanMark(size = 120.dp)
+        KaanMark(size = 120.dp, animateIn = drawInMark)
         Text(
             Ui.t(lang, "Know when a machine changes", "जानें कि मशीन में कब बदलाव होता है"),
             style = MaterialTheme.typography.headlineMedium,

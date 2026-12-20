@@ -4,6 +4,15 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +28,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.kaan.AppController
@@ -33,6 +45,7 @@ import app.kaan.Screen
 import app.kaan.domain.CheckEngine
 import app.kaan.domain.CheckRecord
 import app.kaan.domain.CheckStatus
+import app.kaan.domain.EvidenceStrength
 import app.kaan.domain.Explainer
 import app.kaan.domain.Language
 import app.kaan.domain.Machine
@@ -47,11 +60,46 @@ import app.kaan.ui.components.SectionTitle
 import app.kaan.ui.components.StatusHero
 import app.kaan.ui.components.StepDots
 import app.kaan.ui.components.TextAction
+import app.kaan.ui.motion.LocalReduceMotion
+import app.kaan.ui.motion.Motion
 import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.StatusGlyph
 
 /** The history list is drawn in a plain column, so it shows only the newest rows. */
 private const val HISTORY_ROWS = 30
+
+/** The machine heading wraps to this many lines and then ends in an ellipsis, so a very long saved name cannot fill the screen. */
+private const val NAME_HEADING_MAX_LINES = 3
+
+/** The newest rows rise in one after another; the fifth row and every row after it rise together. */
+
+/**
+ * Shows [content] while [visible]. It opens and fades in over [Motion.ENTER_MS] and closes the same way over
+ * [Motion.EXIT_MS], so what is below it slides instead of jumping. A block that is already visible when the screen
+ * opens has no entrance, a block that has closed is left out of the column (it adds no gap), and with animations
+ * off it simply appears and disappears. The content is composed, with its semantics, from the first frame of an
+ * entrance: only size and opacity animate.
+ */
+@Composable
+private fun Appearing(visible: Boolean, content: @Composable () -> Unit) {
+    val reduceMotion = LocalReduceMotion.current
+    val shown = remember { MutableTransitionState(visible) }
+    shown.targetState = visible
+    if (!shown.currentState && !shown.targetState) return
+    AnimatedVisibility(
+        visibleState = shown,
+        enter = if (reduceMotion) EnterTransition.None else opening(),
+        exit = if (reduceMotion) ExitTransition.None else closing(),
+    ) { content() }
+}
+
+private fun opening(): EnterTransition =
+    expandVertically(tween(Motion.ENTER_MS, easing = Motion.Enter), expandFrom = Alignment.Top) +
+        fadeIn(tween(Motion.ENTER_MS, easing = Motion.Enter))
+
+private fun closing(): ExitTransition =
+    shrinkVertically(tween(Motion.EXIT_MS, easing = Motion.Exit), shrinkTowards = Alignment.Top) +
+        fadeOut(tween(Motion.EXIT_MS, easing = Motion.Exit))
 
 @Composable
 fun MachineScreen(c: AppController, machineId: String) {
@@ -73,12 +121,17 @@ fun MachineScreen(c: AppController, machineId: String) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) permissionDenied = false
     }
     var micAllowedHint by remember { mutableStateOf(false) }
+    // The button that asks for the microphone is pinned at the bottom, but the card that answers it is at the top of a
+    // page that may be scrolled down. Counting the answers gives ScreenFrame a new scrollKey each time, which starts
+    // the page again at the top, so the card is in view and a sighted user sees that the tap did something.
+    var permissionAnswers by remember { mutableIntStateOf(0) }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionDenied = !granted
         // The user is still holding the phone to tap Allow, so a countdown must not start by itself and a
         // dialog would cost an extra tap: show a card on this screen and wait for the next tap on the button.
         micAllowedHint = granted
+        permissionAnswers += 1
     }
 
     // The microphone is asked for here, at the moment it is needed, not when the app opens.
@@ -95,6 +148,7 @@ fun MachineScreen(c: AppController, machineId: String) {
         onBack = { c.open(Screen.MachineList) },
         backLabel = Ui.t(lang, "Back to machines", "मशीनों की सूची पर वापस"),
         menu = machineMenu(c, machine, lang, onRelearn = { confirmRelearn = true }, onDelete = { confirmDelete = true }),
+        scrollKey = permissionAnswers,
         bottomBar = {
             when {
                 machine.isSample -> PrimaryButton(Ui.t(lang, "Add your own machine", "अपनी मशीन जोड़ें"), onClick = c::requestAddMachine)
@@ -107,8 +161,16 @@ fun MachineScreen(c: AppController, machineId: String) {
         },
     ) {
         // The name is content, not top-bar text, so a long name wraps instead of being cut off by the language switch.
+        // It stops at NAME_HEADING_MAX_LINES lines: a name saved before the length limit existed cannot take the whole screen
+        // (a screen reader still reads all of it).
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(Ui.machineName(machine, lang), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+            Text(
+                Ui.machineName(machine, lang),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = NAME_HEADING_MAX_LINES,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 Ui.kindName(machine.kind, lang),
                 style = MaterialTheme.typography.bodyMedium,
@@ -117,15 +179,16 @@ fun MachineScreen(c: AppController, machineId: String) {
         }
 
         // First, where it cannot be missed: the record button is at the bottom and this is why it seemed to do nothing.
-        if (permissionDenied) PermissionNeeded(lang) { openAppSettings(context) }
+        Appearing(visible = permissionDenied) { PermissionNeeded(lang) { openAppSettings(context) } }
         // Gone as soon as a check starts or the user leaves this screen (the state lives with the screen).
-        if (micAllowedHint && !permissionDenied) MicAllowedCard(micAllowedMessage(machine, lang))
-        if (machine.isSample) SampleBanner(lang)
+        Appearing(visible = micAllowedHint && !permissionDenied) { MicAllowedCard(micAllowedMessage(machine, lang)) }
+        Appearing(visible = machine.isSample) { SampleBanner(lang) }
 
-        if (!machine.baselineComplete) {
-            LearningCard(machine, lang)
-        } else {
-            LatestResult(machine, lang)
+        // The learning card opens when "Learn normal again" starts over; the result takes its place with no entrance of its own.
+        Appearing(visible = !machine.baselineComplete) { LearningCard(machine, lang) }
+        // Both cards use the same opening and closing, so 'Learn normal again' swaps them without the page below jumping.
+        Appearing(visible = machine.baselineComplete) {
+            Column(verticalArrangement = Arrangement.spacedBy(Dimens.gap)) { LatestResult(machine, lang) }
         }
 
         if (machine.checks.size >= 2) {
@@ -379,14 +442,22 @@ private fun LatestResult(machine: Machine, lang: Language) {
         return
     }
     val ago = Ui.ago(last.atEpochMs, lang)
+    // The verdict reveal belongs to a fresh answer (the result screen); a machine screen the user comes back to
+    // shows the same answer without replaying it.
     StatusHero(
         status = last.status,
         lang = lang,
         detail = Ui.t(lang, "Checked $ago", "$ago जाँची गई"),
+        reveal = false,
     )
     if (last.status == CheckStatus.WATCH || last.status == CheckStatus.CHANGED) {
+        // The same sentence the result screen shows (a word and the number of checks it rests on, never a percentage);
+        // it is null for a check saved before the evidence was kept, and then nothing is drawn.
+        EvidenceStrength.line(last, lang)?.let { line ->
+            Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        }
         SectionTitle(Ui.t(lang, "What changed", "क्या बदला"))
-        KCard { ChangeBars(last.notes, lang) }
+        KCard { ChangeBars(last.notes, lang, animate = false) }
         Text(
             Explainer.footer(lang),
             style = MaterialTheme.typography.bodyMedium,
