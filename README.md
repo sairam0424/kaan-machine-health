@@ -3,7 +3,7 @@
 [![ci](https://github.com/sairam0424/kaan-machine-health/actions/workflows/ci.yml/badge.svg)](https://github.com/sairam0424/kaan-machine-health/actions/workflows/ci.yml)
 
 **iQOO Builders Cup, India Edition | Track: Open Innovation | Team: Not-Human's (solo lead)**
-**Status: working prototype, release 0.5.1 (20 Dec 2026; [get the app](#get-the-app)). Built and tested on synthetic recordings and an emulator; an earlier build was also run on one real phone (idle), and 0.5.1 has not been re-tested there. Not yet validated on real machines: see [section 3a](#3a-what-exists-today).**
+**Status: working prototype, release 0.5.1 (20 Dec 2026; [get the app](#get-the-app)). Built and tested on synthetic recordings and an emulator; an earlier build was also run on one real phone (idle), and 0.5.1 had a short smoke test on that phone on 20 Dec (screens and one check lying still; see section 3a). Not yet validated on real machines: see [section 3a](#3a-what-exists-today).**
 
 > Hold your phone to a pump, mill or motor for 30 seconds. Kaan learns that machine's normal, then tells you when it changes.
 
@@ -52,7 +52,7 @@ cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f
 
 1. Download `app-release.apk` on the phone, or copy it over from a computer.
 2. Open it. Android may ask you to allow installs from the app you opened it with (the browser or the file manager). From Android 8.0 this is a setting per app, and you can turn it off again afterwards.
-3. If 0.3.0, 0.4.0 or 0.5.0 is already installed, install over it and do not uninstall first. All four versions use the same signing certificate and 0.5.1 has the highest version code (5, against 4, 3 and 2), so Android treats it as an update and the machines saved on the phone are kept. 0.5.1 does not change how machines are saved. We checked the upgrade from 0.4.0 to 0.5.0 on an emulator, and the saved machine was kept. An upgrade to 0.5.1 was not checked, and neither was a direct upgrade from 0.3.0 or an upgrade of the release file on a real phone. A unit test covers loading a check record saved before the repeat rule existed. Uninstalling deletes the saved machines: they live only on the phone and backup is switched off.
+3. If 0.3.0, 0.4.0 or 0.5.0 is already installed, install over it and do not uninstall first. All four versions use the same signing certificate and 0.5.1 has the highest version code (5, against 4, 3 and 2), so Android treats it as an update and the machines saved on the phone are kept. 0.5.1 does not change how machines are saved. We checked the upgrade from 0.4.0 to 0.5.0 on an emulator, and the saved machine was kept. We also checked the upgrade from 0.5.0 to 0.5.1 on an emulator, and the saved machine was kept. A direct upgrade from 0.3.0, and any upgrade on a real phone, were not checked (the phone used for the smoke test had a debug build, which Android cannot update, so 0.5.1 was installed fresh there). A unit test covers loading a check record saved before the repeat rule existed. Uninstalling deletes the saved machines: they live only on the phone and backup is switched off.
 
 ## What is new in 0.5.1 (20 Dec 2026)
 
@@ -67,7 +67,7 @@ cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f
 
 **What is not verified in 0.5.1:**
 
-- The motion and the new screens were checked on an emulator only. Motion has never been run on a real phone.
+- The motion and the new screens were checked on an emulator. On 20 Dec the signed 0.5.1 APK was installed fresh on one Realme 3 Pro (Android 11) and run through a short smoke test: the first-run pages, the sample machine, the English and Hindi switch, adding a machine, a 30-second check with the phone lying still (refused as expected, with the quiet-vibration hint shown while it recorded) and the notice box after leaving the app during a recording. It was not tried on a running machine, and nobody has judged how smooth the motion is on a phone.
 - No check has been recorded on a real running machine. 300 JVM tests pass on the release tree (core-dsp 95, domain 192, tools 13), and none of them runs a screen. Every decision value is still an initial value, not calibrated.
 - A TalkBack pass, and a re-test of an idle phone on a table (Realme 3 Pro), are still to do. The Hindi text, including the texts new in 0.5.1, has not been read by a native speaker.
 
@@ -122,7 +122,7 @@ Small machines run India's livelihoods: borewell pumps, flour and rice mills, wo
 | Android app (Kotlin, Jetpack Compose): onboarding, a sample machine, guided 30-second check with live signal meters, result with what changed, history and trend chart, share, an About and limits screen, English / Hindi, light and dark | Placement guidance and per-placement baselines (today: one baseline per machine, "use the same spot") |
 | Field recording screen to record raw field data, and a laptop tool that analyses it with the same code | PDF export |
 | Knock, voice and frozen-sensor handling: disturbed stretches are left out of the average, and a recording with more than 30% disturbed stretches or more than 2% frozen readings is refused; "Clearly different" needs a flagged check before it; an evidence line on flagged checks | A test of whether a learned audio model beats the current detector, on real recordings |
-| 300 automated tests; 0.5.1 runs on an emulator, and earlier builds ran on one real phone (idle) | Calibration and validation on real machines (due before the final) |
+| 300 automated tests; 0.5.1 runs on an emulator and had a short smoke test on one real phone; earlier builds ran on that phone idle | Calibration and validation on real machines (due before the final) |
 
 Known limits, stated plainly:
 

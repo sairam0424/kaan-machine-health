@@ -52,10 +52,10 @@ A motion pass over the whole app, and fixes from independent reviews of 0.5.0 an
 
 ### Known limits
 
-- The motion and the new screens were checked on an emulator only. Motion has never been run on a real phone, and nothing in 0.5.1, including an update over an installed 0.5.0, has been run on a real phone.
+- The motion and the new screens were checked on an emulator, including an update over 0.5.0 that kept the saved machine. On 20 Dec the signed 0.5.1 APK was installed fresh on one Realme 3 Pro (Android 11) and run through a short smoke test: the first-run pages, the sample machine, the English and Hindi switch, adding a machine, a 30-second check with the phone lying still (refused as expected, with the quiet-vibration hint shown while it recorded) and the notice box after leaving the app during a recording. It was not tried on a running machine, and nobody has judged how smooth the motion is on a phone. An update over an installed 0.5.0 has not been run on a real phone.
 - There has been no TalkBack pass. The accessibility behaviour added here (the leaving screen hidden while it goes, the dialog heading, the name-limit line read out when typing stops) is set in code and has not been heard on a device.
 - The Hindi text has not been read by a native speaker. That includes the texts new in 0.5.1: the early-baseline refusal, the silent-sensor message, the About card, the trend sentence, the dialog heading and the name-limit line.
-- Nothing has been recorded on a real running machine, and every decision threshold is still an initial value, unchanged from 0.5.0. The idle-phone retest on the Realme 3 Pro is still to do.
+- Nothing has been recorded on a real running machine, and every decision threshold is still an initial value, unchanged from 0.5.0. On 20 Dec one check with the Realme 3 Pro lying still was refused as too quiet ("Kaan felt almost no vibration..."), which is what the learning gate is for; the longer idle-phone retest (several checks) is still to do.
 
 ## [0.5.0] - 2026-12-20
 
