@@ -31,9 +31,14 @@ if [ -d "$OUT_DIR" ] && [ -n "$(find -H "$OUT_DIR" -name '*.litertlm' -type f)" 
   exit 2
 fi
 command -v python3.12 >/dev/null || { echo "error: python3.12 not found (brew install python@3.12)" >&2; exit 2; }
-# --clear below empties the venv folder, so it is only ever used on a folder that is absent, empty, or carries the marker
-# this script writes when it creates the venv. Any other folder, even another project's virtual environment, is refused.
-VENV_MARKER="$VENV/.kaan-export-venv"
+# --clear below empties the venv folder, so it is only ever used on a folder that is absent, empty, or marked as made by this
+# script. Any other folder, even another project's virtual environment, is refused.
+# The marker is a file BESIDE the folder, not inside it, for two reasons: `venv --clear` deletes everything inside the
+# folder (a marker there would go with it), and written before the venv is created it survives an interrupted creation,
+# so the next run can simply redo it. (If you delete the folder by hand, delete "$VENV.made-by-kaan-export" too.)
+VENV="${VENV%/}"
+[ -n "$VENV" ] || { echo "error: KAAN_EXPORT_VENV must not be empty or /" >&2; exit 2; }
+VENV_MARKER="$VENV.made-by-kaan-export"
 if [ -e "$VENV" ] && [ ! -f "$VENV_MARKER" ] && [ -n "$(ls -A "$VENV")" ]; then
   echo "error: $VENV exists and was not created by this script; set KAAN_EXPORT_VENV to another path (or empty that folder yourself)" >&2
   exit 2
@@ -41,9 +46,9 @@ fi
 mkdir -p "$OUT_DIR"
 
 if [ ! -f "$VENV_MARKER" ] || [ ! -x "$VENV/bin/litert-torch" ] || [ "$(cat "$VENV/.pins" 2>/dev/null || true)" != "$PINS" ]; then
+  mkdir -p "$(dirname "$VENV")"
+  printf 'created by ml/export_litertlm.sh\n' > "$VENV_MARKER"  # first: see the note above
   python3.12 -m venv --clear "$VENV"
-  # Marker first, so an install that was interrupted can still be rebuilt on the next run.
-  printf 'created by ml/export_litertlm.sh\n' > "$VENV_MARKER"
   # Do NOT install tensorflow-cpu on macOS: it is not needed and breaks the install there.
   "$VENV/bin/pip" install --upgrade pip
   "$VENV/bin/pip" install "${PIN_LIST[@]}"

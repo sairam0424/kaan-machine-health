@@ -12,11 +12,11 @@ some such wording, not all of it.
 
 | Part | State |
 |---|---|
-| Findings, prompt, checker, fallback (`domain/.../narrator`) | JVM tests (388 across `core-dsp` 95, `domain` 268 and `tools` 25, counted on 20 Dec 2026; the CI run is the current figure), run by CI on pushes to `main` and on pull requests (`.github/workflows/ci.yml`: `:core-dsp:test :domain:test :tools:test`); the latest run is not recorded here |
+| Findings, prompt, checker, fallback (`domain/.../narrator`) | JVM tests. The whole JVM suite is 400 tests (`core-dsp` 95, `domain` 280, `tools` 25, counted on 20 Dec 2026), of which only some cover the narrator code; the CI run is the current figure. Run by CI on pushes to `main` and on pull requests (`.github/workflows/ci.yml`: `:core-dsp:test :domain:test :tools:test`); the latest run is not recorded here |
 | `narrator-scenarios`, `narrator-check` (laptop CLI) | JVM tests, run by CI on pushes to `main` and on pull requests (`.github/workflows/ci.yml`: `:core-dsp:test :domain:test :tools:test`); the latest run is not recorded here |
-| `teacher_generate.py` | 58 offline Python tests (`ml/test_teacher_generate.py`, counted when this was written) against a local fake endpoint only, run by hand (CI does not run them); **never run against a real provider** |
+| `teacher_generate.py` | 65 offline Python tests, all of them of this one script (`ml/test_teacher_generate.py`; counted and passing on 20 Dec 2026, Python 3.15 on the Mac), against a local fake endpoint only. Run by hand from the repository root: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ml` (CI does not run them). **Never run against a real provider** |
 | `train_lora.py`, `export_litertlm.sh` | **Not run.** Written from the Unsloth Gemma 3 (270M) notebook and Google's LiteRT docs; they only parse (`ast`, `bash -n`) |
-| Loading a model file on a phone (`LiteRtTextModel`) | **Not run.** Built locally on 20 Dec 2026 (debug and release); no model has been loaded yet. A corrupt model file could still crash the app inside native code, which no fallback can catch; the app notes that a model was running and, on the next start, switches the feature off |
+| Loading a model file on a phone (`LiteRtTextModel`) | **Not run.** Built locally on 20 Dec 2026 (debug and release); no model has been loaded yet. A corrupt model file could still crash the app inside native code, which no fallback can catch. The app sets a flag just before each explanation it asks the model for (which includes loading the model) and just before closing the model, and clears it right after each; if the process dies while the flag is set, for any reason (a crash, the system killing the app, the user swiping it away), the next start finds the flag and switches the feature off, and it can be switched on again |
 | Output quality of a fine-tuned 270M model, especially Hindi and exact numbers | **Unknown.** Research found no evidence either way; the check is a safety net, the pass rate is the thing to measure |
 
 ## The pipeline
@@ -35,32 +35,56 @@ narrator-scenarios  ->  teacher_generate.py  ->  narrator-check --keep  ->  trai
    `--model` flags each scenario still goes to just one of them, chosen by a stable hash of the scenario's id (so it
    keeps its teacher whatever `--splits`, `--limit` or the file order are; changing the `--model` list does move some
    scenarios), so more teachers share the work; they do not multiply the examples. Look first with `--dry-run`, then try 20 scenarios with `--limit 20` and read the
-   console's meter and your provider's own usage page before sizing the run. Values in angle brackets are placeholders:
+   console's meter and your provider's own usage page before sizing the run. Run these from the repository root; values in
+   angle brackets are placeholders:
 
    ```
    export KAAN_TEACHER_KEY_FILE=$HOME/secrets/teacher.key       # chmod 600, one key and nothing else, outside this repo
    export KAAN_TEACHER_BASE_URL=https://teacher.example.com/v1   # your provider's endpoint root (https)
 
    # 1. sends nothing: shows the plan, an estimate and the first prompt
-   python3 ml/teacher_generate.py --scenarios build/narrator/scenarios.jsonl --out build/narrator/replies.jsonl \
+   python3 ml/teacher_generate.py --scenarios $PWD/build/narrator/scenarios.jsonl --out $PWD/build/narrator/replies.jsonl \
      --model <teacher-model-id> --dry-run
 
    # 2. a small pilot with a spend cap (add --api anthropic for an Anthropic-style endpoint)
-   python3 ml/teacher_generate.py --scenarios build/narrator/scenarios.jsonl --out build/narrator/replies.jsonl \
+   python3 ml/teacher_generate.py --scenarios $PWD/build/narrator/scenarios.jsonl --out $PWD/build/narrator/replies.jsonl \
      --model <teacher-model-id> --limit 20 \
      --price-in <usd per million input tokens> --price-out <usd per million output tokens> --max-spend-usd 2
    ```
 
    Run it again to continue: a scenario already answered (same id, model and prompt, with text in the reply) is skipped; an
    edited prompt or an empty reply is asked again, and a scenario asked twice leaves two lines that `narrator-check`
-   de-duplicates by id and teacher.
-3. **Judge**: `narrator-check replies.jsonl --keep kept.jsonl` prints pass rates by split, teacher and problem, and
-   writes only passing train/validation examples in chat format. The test split is never written.
-4. **Train** (Colab, free T4): `train_lora.py --data kept.jsonl --out merged`. It stops if fewer than 200 examples survive
-   the check; 200 is a floor, not a target.
-5. **Export** (Python 3.12): `export_litertlm.sh merged out`. It refuses an `out` folder that already holds a
-   `.litertlm` file, and prints the file's SHA-256 and the first 12 characters of it (the About screen shows the same 12
-   after an in-app import).
+   de-duplicates by id and teacher. Only one run at a time may write a replies file: a second one stops with "another run
+   is writing this file" before it sends anything (two runs would pay for every scenario twice, and each counts its own
+   spend cap).
+3. **Judge** (repository root again; Gradle runs the tool from `tools/`, which is why the paths are absolute):
+
+   ```
+   ./gradlew :tools:run --args="narrator-check $PWD/build/narrator/replies.jsonl --keep $PWD/build/narrator/kept.jsonl"
+   ```
+
+   It prints pass rates by split, teacher and problem, and writes only the passing train/validation examples, in chat
+   format, to `kept.jsonl`. The test split is never written. In the `by split:` line, the first number next to `train`
+   (passed/total) is how many training examples you have for the next step.
+4. **Train** (Colab, free T4: run `pip install unsloth` in a cell first, upload `ml/train_lora.py` and `kept.jsonl`, and use
+   the paths you have there; the ones below are for a machine laid out like this repository):
+
+   ```
+   python3 ml/train_lora.py --data $PWD/build/narrator/kept.jsonl --out $PWD/build/narrator/merged
+   ```
+
+   Optional flags: `--epochs`, `--batch-size`, `--learning-rate`, `--rank`, `--seed`. Before training anything it stops if
+   `kept.jsonl` holds fewer than 200 **training-split** examples (validation examples do not count towards that); 200 is a
+   floor, not a target.
+5. **Export** (on the Mac, Python 3.12; copy the `merged` folder back from Colab first):
+
+   ```
+   ml/export_litertlm.sh $PWD/build/narrator/merged $PWD/build/narrator/export
+   ```
+
+   It refuses an output folder that already holds a `.litertlm` file, and prints the file's SHA-256 and the first 12
+   characters of it (the About screen shows the same 12 after an in-app import). `KAAN_EXPORT_VENV` can point it at another
+   folder for its throw-away virtual environment.
 6. **Evaluate before trusting it**: **no evaluation tool exists yet.** `narrator-check` can judge replies from any model if
    you produce a `replies.jsonl` with `input` and `raw` on every line, but running the on-device model over the test-split
    scenarios is not built. Until it is, the fine-tuned model's pass rate is unmeasured. If it turns out low, the app will

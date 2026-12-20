@@ -9,8 +9,10 @@ import socket
 import tempfile
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
+
+import fcntl
 
 import teacher_generate as tg
 
@@ -109,6 +111,15 @@ class Fake(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if segment == "rendezvous":
+            # Holds every reply until four requests are in flight, then releases them together, so the client really
+            # has four replies to save at the same moment. A wait that times out breaks the barrier, which a test can see.
+            barrier = getattr(self.server, "barrier", None)
+            if barrier is not None:
+                try:
+                    barrier.wait(timeout=5)
+                except threading.BrokenBarrierError:
+                    pass
         if segment == "odd-reply":
             # "\ud800" is a lone surrogate: valid JSON, but it cannot be written to a UTF-8 file as it is.
             self.send_json(
@@ -166,9 +177,14 @@ class RaisingOpener:
 
 class TeacherGenerateTest(unittest.TestCase):
     def setUp(self):
-        self.server = HTTPServer(("127.0.0.1", 0), Fake)
+        # Threading, so replies can genuinely overlap; a short poll interval, so teardown does not wait half a second.
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
         self.server.hits = []
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(
+            target=self.server.serve_forever,
+            kwargs={"poll_interval": 0.01},
+            daemon=True,
+        ).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.base = f"http://127.0.0.1:{self.server.server_port}"
@@ -542,7 +558,9 @@ class TeacherGenerateTest(unittest.TestCase):
             base=self.base + "/always-503",
         )  # fmt: skip
         self.assertEqual(1, code)
-        # 4 jobs x 3 attempts x 2 estimated input tokens x $0.001
+        # 4 jobs x 3 attempts x 2 estimated input tokens = 24. A charge too many per job would give 32 and one too few 16
+        # (the dollar amount rounds to $0.02 either way, which is why the exact token count is asserted).
+        self.assertIn("tokens in/out: 24/0", out)
         self.assertIn("measured spend: $0.02", out)
 
     def test_a_rate_limited_attempt_is_not_charged(self):
@@ -944,10 +962,15 @@ class TeacherGenerateTest(unittest.TestCase):
             with self.subTest(odd):
                 self.assertIsNone(tg.parse_retry_after(odd))
 
-    def test_four_workers_leave_one_whole_line_per_reply(self):
+    def test_four_workers_whose_replies_arrive_together_leave_one_whole_line_each(self):
         self.write_scenarios(12)
-        code, _, _ = self.run_main("--workers", "4")
+        self.server.barrier = threading.Barrier(4)
+        code, out, _ = self.run_main("--workers", "4", base=self.base + "/rendezvous")
         self.assertEqual(0, code)
+        self.assertFalse(
+            self.server.barrier.broken,
+            "every group of four requests was really in flight at the same moment",
+        )
         with open(self.out, encoding="utf-8") as handle:
             lines = handle.read().split("\n")
         self.assertEqual("", lines[-1])
@@ -955,6 +978,120 @@ class TeacherGenerateTest(unittest.TestCase):
         self.assertEqual(
             sorted(f"s{i}" for i in range(12)), sorted(r["id"] for r in rows)
         )
+        self.assertIn("ok: 12, failed: 0", out)
+        self.assertIn("tokens in/out: 1200/600", out, "no count was lost")
+
+    # --- review round 3, python3 #0: what urllib connects to must be what was checked ---
+
+    def test_a_base_url_with_a_user_part_a_query_or_a_fragment_is_refused(self):
+        for url in (
+            "http://evil.example@localhost/v1",
+            "http://evil.example\\@localhost/v1",
+            "https://good.example:443@evil.example/v1",
+            "https://user:secret@api.example.com/v1",
+            "https://api.example.com/v1?key=1",
+            "https://api.example.com/v1?",
+            "https://api.example.com/v1#frag",
+            "http://localhost:8080/v1#",
+            "https:///v1",
+            "https://api.example.com/v 1",
+            "https://api.example.com/v1\n",
+        ):
+            with self.subTest(url):
+                self.refused(url)
+
+    def test_a_base_url_with_an_at_sign_after_the_host_is_still_fine(self):
+        self.assertEqual(
+            "https://api.example.com/v1/@me",
+            tg.check_base_url("https://api.example.com/v1/@me"),
+        )
+
+    # --- python3 #1: a scenarios file or flag that would crash or misbehave is refused cleanly ---
+
+    def test_a_scenario_row_with_an_unusable_split_or_text_is_refused_without_echoing_it(
+        self,
+    ):
+        bad_lines = {
+            "split is a list": '{"id": "s0", "split": ["train"], "input": {}, "teacher_prompt": "p"}',
+            "split is a number": '{"id": "s0", "split": 3, "input": {}, "teacher_prompt": "p"}',
+            "id has a lone surrogate": '{"id": "sekret\\ud800", "split": "train", "input": {}, "teacher_prompt": "p"}',
+            "prompt has a lone surrogate": '{"id": "s0", "split": "train", "input": {}, "teacher_prompt": "sekret\\udfff"}',
+        }
+        for name, line in bad_lines.items():
+            with self.subTest(name):
+                with open(self.scenarios, "w", encoding="utf-8") as handle:
+                    handle.write(line + "\n")
+                code, out, err = self.run_main()
+                self.assertEqual(2, code)
+                self.assertIn("line 1", err)
+                self.assertNotIn("Traceback", err)
+                self.assertNotIn("sekret", out + err)
+        self.assertEqual([], self.server.hits)
+
+    def test_flags_that_would_misbehave_are_refused(self):
+        for case in (
+            ("--limit=-1",),
+            ("--retries=-1",),
+            ("--workers=0",),
+            ("--max-tokens=0",),
+            ("--timeout=0",),
+            ("--timeout=nan",),
+        ):
+            with self.subTest(case):
+                code, _, err = self.run_main(*case)
+                self.assertEqual(2, code)
+                self.assertIn(case[0].split("=")[0], err)
+        self.assertEqual([], self.server.hits)
+
+    def test_a_limit_of_zero_still_means_all(self):
+        code, out, _ = self.run_main("--limit", "0")
+        self.assertEqual(0, code)
+        self.assertIn("to ask: 4", out)
+
+    # --- python3 #2: only one run at a time may write a replies file ---
+
+    def test_a_second_run_on_a_replies_file_that_is_in_use_sends_nothing(self):
+        with open(self.out, "a", encoding="utf-8") as holder:
+            fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            code, _, err = self.run_main()
+            self.assertEqual(2, code)
+            self.assertIn("another run is writing this file", err)
+            self.assertEqual([], self.server.hits)
+            dry_code, dry_out, _ = self.run_main("--dry-run")
+            self.assertEqual(0, dry_code, "looking is allowed while another run writes")
+            self.assertIn("to ask: 4", dry_out)
+        code, _, _ = self.run_main()
+        self.assertEqual(0, code, "the lock is released when the other run ends")
+        self.assertEqual(4, len(self.replies()))
+
+    def test_what_another_run_finished_is_not_asked_again_after_the_lock_is_taken(self):
+        real_plan = tg.plan_jobs
+        calls = []
+
+        def plan_then_let_another_run_finish(scenarios, models, out_path):
+            jobs = real_plan(scenarios, models, out_path)
+            calls.append(len(jobs))
+            if (
+                len(calls) == 1
+            ):  # between the first look and the lock, another run answers everything
+                self.write_replies(
+                    [
+                        {
+                            "id": f"s{i}",
+                            "teacher": "model-a",
+                            "raw": "fine",
+                            "prompt_sha": tg.prompt_sha(f"prompt {i}"),
+                        }
+                        for i in range(4)
+                    ]
+                )
+            return jobs
+
+        with mock.patch.object(tg, "plan_jobs", plan_then_let_another_run_finish):
+            code, _, _ = self.run_main()
+        self.assertEqual(0, code)
+        self.assertEqual([4, 0], calls)
+        self.assertEqual([], self.server.hits)
 
 
 if __name__ == "__main__":

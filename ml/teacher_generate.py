@@ -13,7 +13,9 @@ Safety rules this script enforces:
     anyone but you (chmod 600) and must hold one key: printable ASCII, no spaces or line breaks. The key is never printed,
     logged, or put in an output file. Failures are reported by exception class name only, because exception text from the
     HTTP library can contain header values.
-  * The base URL must be https (http only for localhost and 127.0.0.1, for testing). Redirects are never followed, so the
+  * The base URL must be https (http only for localhost and 127.0.0.1, for testing), with no user name or password before
+    an @, no query string, no fragment, no spaces or backslashes (urllib would connect to something other than the host
+    that was checked). Redirects are never followed, so the
     key cannot be forwarded to another host. Proxies are never used: the environment's http_proxy / https_proxy settings are
     ignored, because a proxy would receive the key in the Authorization header. If you can only reach your provider through
     a proxy, this script will not work for you.
@@ -23,7 +25,11 @@ Safety rules this script enforces:
     reaches it; --dry-run sends nothing. The cap is optional. It counts the tokens the endpoint reports; when a reply has
     no usage (or zero), it counts an estimate of about one token per 3 characters instead, and a failed attempt that may
     have been billed is charged at its estimated input tokens. It can still be overshot by up to --workers replies that
-    are in flight when the cap trips, and prices differ between sources, so check your provider's own dashboard.
+    are in flight when the cap trips, and prices differ between sources, so check your provider's own dashboard. The cap is
+    per run: each run counts only its own spend, which is why only one run at a time may write a replies file.
+  * One run per replies file: the file is locked (flock) before anything is sent, and a second run on the same file stops
+    with "another run is writing this file". Otherwise both would ask every unanswered scenario and pay twice. What the
+    file holds is read again after the lock is taken, so a run that waited does not repeat what the other one finished.
   * Rate limits and failures: HTTP 429 and 5xx answers, dropped connections, truncated or undecodable bodies are retried
     with back-off (Retry-After is honoured, up to 60 seconds). Eight failed requests in a row stop the run; HTTP 429 does
     not count toward that, and has its own, larger limit. Once the run is stopping (spend cap, refused key, an abort), a
@@ -59,6 +65,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+
+try:
+    import fcntl
+except (
+    ImportError
+):  # no flock on this platform (Windows): the single-run lock is then not taken
+    fcntl = None
 
 KEY_FILE_ENV = "KAAN_TEACHER_KEY_FILE"
 RETRYABLE = {408, 429, 500, 502, 503, 504}
@@ -150,6 +163,12 @@ def read_key(path):
 
 
 def check_base_url(base_url):
+    # urllib connects to the whole text between the scheme and the first slash, while urlparse().hostname drops anything
+    # before an "@" (so "http://evil.example@localhost/" would pass as localhost). Refuse every shape where the two differ.
+    if any(
+        char.isspace() or not char.isprintable() or char == "\\" for char in base_url
+    ):
+        fail("--base-url must not contain spaces, control characters or backslashes")
     try:
         parts = urllib.parse.urlparse(base_url)
         _ = (
@@ -157,6 +176,16 @@ def check_base_url(base_url):
         )  # raises ValueError for a port that is not a number or out of range
     except ValueError:
         fail("--base-url is not a valid URL")
+    if "@" in parts.netloc:
+        fail(
+            "--base-url must not contain a user name or password (anything before an @)"
+        )
+    if "?" in base_url or "#" in base_url:
+        fail(
+            "--base-url must be the endpoint root: no query string (?) and no fragment (#)"
+        )
+    if not parts.hostname:
+        fail("--base-url has no host")
     if parts.scheme == "https" or (
         parts.scheme == "http" and parts.hostname in LOCAL_HOSTS
     ):
@@ -322,6 +351,8 @@ def load_scenarios(path, splits):
                 fail(f"{path} line {number} is not valid JSON")
             if not isinstance(row, dict):
                 fail(f"{path} line {number} is not a JSON object")
+            if "split" in row and not isinstance(row["split"], str):
+                fail(f"{path} line {number} has a split that is not text")
             if row.get("split") not in splits:
                 continue
             usable = (
@@ -333,8 +364,48 @@ def load_scenarios(path, splits):
                 fail(
                     f"{path} line {number} needs a string id, a teacher_prompt and an input"
                 )
+            if not (is_encodable(row["id"]) and is_encodable(row["teacher_prompt"])):
+                fail(
+                    f"{path} line {number} has an id or prompt that cannot be written as UTF-8 (a lone surrogate)"
+                )
             selected.append(row)
     return selected
+
+
+def is_encodable(text):
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def plan_jobs(scenarios, models, out_path):
+    """The (row, model, prompt_sha) to ask: every scenario the replies file does not already answer."""
+    done = already_done(out_path)
+    jobs = []
+    for row in scenarios:
+        model = choose_model(models, row["id"])
+        sha = prompt_sha(row["teacher_prompt"])
+        if not is_done(done, row["id"], model, sha):
+            jobs.append((row, model, sha))
+    return jobs
+
+
+def lock_exclusively(handle):
+    """True when this process now holds an exclusive lock on the open file (released when the file closes).
+
+    The lock is what keeps two runs from writing one replies file: they would each ask every unanswered scenario, so every
+    scenario would be paid for twice, and each run counts its spend against its own cap. Without flock (Windows) nothing is
+    locked and this returns True.
+    """
+    if fcntl is None:
+        return True
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
 
 
 def choose_model(models, scenario_id):
@@ -495,6 +566,19 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
 
+    for flag, valid, needs in (
+        ("--limit", args.limit >= 0, "0 or more"),
+        ("--retries", args.retries >= 0, "0 or more"),
+        ("--workers", args.workers >= 1, "1 or more"),
+        ("--max-tokens", args.max_tokens >= 1, "1 or more"),
+        (
+            "--timeout",
+            math.isfinite(args.timeout) and args.timeout > 0,
+            "a finite number above 0",
+        ),
+    ):
+        if not valid:
+            fail(f"{flag} must be {needs}")
     for flag, value in (
         ("--price-in", args.price_in),
         ("--price-out", args.price_out),
@@ -516,13 +600,7 @@ def main(argv=None):
     scenarios = load_scenarios(args.scenarios, splits)
     if args.limit:
         scenarios = scenarios[: args.limit]
-    done = already_done(args.out)
-    jobs = []
-    for row in scenarios:
-        model = choose_model(args.model, row["id"])
-        sha = prompt_sha(row["teacher_prompt"])
-        if not is_done(done, row["id"], model, sha):
-            jobs.append((row, model, sha))
+    jobs = plan_jobs(scenarios, args.model, args.out)
 
     in_estimate = sum(estimate_tokens(row["teacher_prompt"]) for row, _, _ in jobs)
     out_estimate = len(jobs) * 350
@@ -561,8 +639,22 @@ def main(argv=None):
         "last_failure": None,
     }
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    repair_line_break = needs_line_break(args.out)
     sink = open(args.out, "a", encoding="utf-8")
+    if not lock_exclusively(sink):
+        sink.close()
+        fail(
+            "another run is writing this file; wait for it to finish "
+            "(two runs on one replies file would pay for every scenario twice, each with its own spend cap)"
+        )
+    # Only now is the replies file ours alone, so only now is it safe to decide what is still to be asked.
+    fresh_jobs = plan_jobs(scenarios, args.model, args.out)
+    if len(fresh_jobs) != len(jobs):
+        print(f"to ask, counted again with the file locked: {len(fresh_jobs)}")
+    jobs = fresh_jobs
+    if not jobs:
+        sink.close()
+        return 0
+    repair_line_break = needs_line_break(args.out)
 
     def spend():
         return state["in"] / 1e6 * (args.price_in or 0) + state["out"] / 1e6 * (
