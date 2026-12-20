@@ -12,7 +12,7 @@ some such wording, not all of it.
 
 | Part | State |
 |---|---|
-| Findings, prompt, checker, fallback (`domain/.../narrator`) | JVM tests. The whole JVM suite is 400 tests (`core-dsp` 95, `domain` 280, `tools` 25, counted on 20 Dec 2026), of which only some cover the narrator code; the CI run is the current figure. Run by CI on pushes to `main` and on pull requests (`.github/workflows/ci.yml`: `:core-dsp:test :domain:test :tools:test`); the latest run is not recorded here |
+| Findings, prompt, checker, fallback (`domain/.../narrator`) | JVM tests. The whole JVM suite is 439 tests (`core-dsp` 95, `domain` 319, `tools` 25, counted on 20 Dec 2026 on the merge of `main` into the narrator branch), of which only some cover the narrator code; the CI run is the current figure. Run by CI on pushes to `main` and on pull requests (`.github/workflows/ci.yml`: `:core-dsp:test :domain:test :tools:test`); the latest run is not recorded here |
 | `narrator-scenarios`, `narrator-check` (laptop CLI) | JVM tests, run by CI on pushes to `main` and on pull requests (`.github/workflows/ci.yml`: `:core-dsp:test :domain:test :tools:test`); the latest run is not recorded here |
 | `teacher_generate.py` | 65 offline Python tests, all of them of this one script (`ml/test_teacher_generate.py`; counted and passing on 20 Dec 2026, Python 3.15 on the Mac), against a local fake endpoint only. Run by hand from the repository root: `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ml` (CI does not run them). **Never run against a real provider** |
 | `train_lora.py`, `export_litertlm.sh` | **Not run.** Written from the Unsloth Gemma 3 (270M) notebook and Google's LiteRT docs; they only parse (`ast`, `bash -n`) |
