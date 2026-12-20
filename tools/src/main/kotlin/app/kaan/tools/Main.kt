@@ -35,7 +35,8 @@ object Cli {
     const val USAGE = """usage:
   analyze <capture folder>...
   evaluate --baseline <folder> --baseline <folder> --baseline <folder> <check folder>...
-  scatter <healthy capture folder>..."""
+  scatter <healthy capture folder>...
+${NarratorCommands.USAGE}"""
 
     fun run(args: List<String>, out: Appendable): Int {
         if (args.isEmpty()) {
@@ -47,6 +48,8 @@ object Cli {
                 "analyze" -> analyze(args.drop(1), out)
                 "evaluate" -> evaluate(args.drop(1), out)
                 "scatter" -> scatter(args.drop(1), out)
+                "narrator-scenarios" -> NarratorCommands.scenarios(args.drop(1), out)
+                "narrator-check" -> NarratorCommands.check(args.drop(1), out)
                 else -> {
                     out.appendLine("unknown command '${args[0]}'")
                     out.appendLine(USAGE)
