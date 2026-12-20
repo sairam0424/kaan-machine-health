@@ -13,6 +13,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -21,6 +26,8 @@ import app.kaan.domain.Channel
 import app.kaan.domain.Explainer
 import app.kaan.domain.Language
 import app.kaan.ui.Ui
+import app.kaan.ui.motion.Motion
+import app.kaan.ui.motion.rememberDrawIn
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -48,17 +55,17 @@ private val BAR_HEIGHT = 12.dp
  * plain sentence first, then the detail, as one item.
  */
 @Composable
-fun ChangeBars(notes: List<ChangeNote>, lang: Language, modifier: Modifier = Modifier) {
+fun ChangeBars(notes: List<ChangeNote>, lang: Language, modifier: Modifier = Modifier, animate: Boolean = true) {
     if (notes.isEmpty()) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        for (n in notes) {
-            ChangeRow(n, lang)
+        notes.forEachIndexed { index, n ->
+            ChangeRow(n, lang, index, animate)
         }
     }
 }
 
 @Composable
-private fun ChangeRow(n: ChangeNote, lang: Language) {
+private fun ChangeRow(n: ChangeNote, lang: Language, index: Int, animate: Boolean) {
     val up = n.deltaDb > 0.0
     val db = abs(n.deltaDb).roundToInt()
     val direction = if (up) Ui.t(lang, "higher", "ज़्यादा") else Ui.t(lang, "lower", "कम")
@@ -75,14 +82,25 @@ private fun ChangeRow(n: ChangeNote, lang: Language) {
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        ChangeBar((abs(n.deltaDb) / FULL_BAR_DB).coerceIn(MIN_BAR_FILL, 1.0).toFloat())
+        ChangeBar((abs(n.deltaDb) / FULL_BAR_DB).coerceIn(MIN_BAR_FILL, 1.0).toFloat(), index, animate)
     }
 }
 
-/** The bar: a pale track with a 3:1 outline (WCAG 1.4.11) and a fill from the left. The outline is drawn last, on top. */
+/**
+ * The bar: a pale track with a 3:1 outline (WCAG 1.4.11) and a fill from the left. The outline is drawn last, on
+ * top. On first appearance the fill grows from empty to [fraction], one row after another; the layout already has
+ * its final width, so only the draw phase changes and nothing around the bar moves.
+ */
 @Composable
-private fun ChangeBar(fraction: Float) {
+private fun ChangeBar(fraction: Float, index: Int, animate: Boolean) {
     val colors = MaterialTheme.colorScheme
+    val fill = colors.primary
+    // Only a fresh answer grows its bars; the same bars on a screen the user comes back to are simply there.
+    val growth = rememberDrawIn(
+        durationMs = Motion.ENTER_MS,
+        delayMs = minOf(index * Motion.STAGGER_STEP_MS, Motion.STAGGER_CAP_MS),
+        easing = Motion.Settle,
+    )
     Box(
         Modifier
             .fillMaxWidth()
@@ -94,11 +112,20 @@ private fun ChangeBar(fraction: Float) {
             Modifier
                 .fillMaxWidth(fraction)
                 .height(BAR_HEIGHT)
-                .clip(CircleShape)
-                .background(colors.primary),
+                .drawBehind { drawGrowingPill(fill, if (animate) growth.value else 1f) },
         )
         Box(Modifier.matchParentSize().border(TRACK_EDGE, colors.outline, CircleShape))
     }
+}
+
+/** A fully rounded bar [progress] of the way across the draw area. Fully grown it is the same pill as a clipped box. */
+private fun DrawScope.drawGrowingPill(color: Color, progress: Float) {
+    val width = size.width * progress
+    drawRoundRect(
+        color = color,
+        size = Size(width, size.height),
+        cornerRadius = CornerRadius(minOf(width, size.height) / 2f),
+    )
 }
 
 /** What the sentence is about, and whether its Hindi noun is feminine (the Hindi verb and "a bit" agree with it). */

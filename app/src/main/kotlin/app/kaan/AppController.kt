@@ -29,6 +29,7 @@ import app.kaan.domain.Language
 import app.kaan.domain.LeftScreenAction
 import app.kaan.domain.Machine
 import app.kaan.domain.MachineKind
+import app.kaan.domain.MachineNames
 import app.kaan.domain.PersistResult
 import app.kaan.domain.Problem
 import app.kaan.domain.SampleMachine
@@ -63,7 +64,11 @@ sealed interface CheckPhase {
 sealed interface ResultUi {
     data class BaselineSaved(val have: Int, val need: Int) : ResultUi
     data class Scored(val record: CheckRecord) : ResultUi
-    data class Rejected(val problems: List<Problem>) : ResultUi
+    /**
+     * [earlierChecks] is how many normal checks the machine held when this check was refused. The screen passes it to
+     * [Explainer.problemText], which says an earlier check may have been the odd one while there are only one or two.
+     */
+    data class Rejected(val problems: List<Problem>, val earlierChecks: Int = 0) : ResultUi
     /**
      * [message] is the sentence in the language chosen when the failure happened. The result screen words the
      * failure from [reason] in the language chosen now, and falls back to [message] for [FailureReason.UNKNOWN].
@@ -88,6 +93,10 @@ enum class FailureReason(val en: String, val hi: String) {
     SENSOR_DID_NOT_START(
         "The phone's vibration sensor did not start. If sensors are switched off in the phone's settings, switch them on, then try again.",
         "फ़ोन का कंपन सेंसर चालू नहीं हो सका। अगर फ़ोन की सेटिंग में सेंसर बंद हैं तो उन्हें चालू करें, फिर कोशिश करें।",
+    ),
+    SENSOR_SILENT(
+        "The phone's vibration sensor started but gave no readings. Nothing was saved. Close other apps that use sensors or restart the phone, then try again.",
+        "फ़ोन का कंपन सेंसर चालू तो हुआ, पर उससे कोई माप नहीं मिला। कुछ भी सहेजा नहीं गया। सेंसर इस्तेमाल करने वाले दूसरे ऐप बंद करें या फ़ोन को बंद करके फिर चालू करें, फिर कोशिश करें।",
     ),
     MIC_DID_NOT_START(
         "The microphone did not start. Close any call or other app that is using it, then try again.",
@@ -249,7 +258,7 @@ class AppController(private val context: Context) {
     fun addMachine(name: String, kind: MachineKind): Machine? {
         val machine = Machine(
             id = UUID.randomUUID().toString(),
-            name = name.trim().ifEmpty { defaultMachineName(kind) },
+            name = MachineNames.capped(name, MachineNames.MAX_CHARS).ifEmpty { defaultMachineName(kind) },
             kind = kind,
             createdAtEpochMs = System.currentTimeMillis(),
         )
@@ -364,7 +373,7 @@ class AppController(private val context: Context) {
                         is PersistResult.Scored -> replaceMachine(persisted.machine)
                         is PersistResult.Rejected, is PersistResult.SaveFailed -> Unit
                     }
-                    screen = Screen.Result(machineId, persisted.toUi())
+                    screen = Screen.Result(machineId, persisted.toUi(current.baselineChecks))
                 }
             } catch (e: CancellationException) {
                 post { screen = Screen.MachineDetail(machineId) }
@@ -471,10 +480,10 @@ class AppController(private val context: Context) {
         return CheckEngine.run(machine, input, System.currentTimeMillis())
     }
 
-    private fun PersistResult.toUi(): ResultUi = when (this) {
+    private fun PersistResult.toUi(earlierChecks: Int): ResultUi = when (this) {
         is PersistResult.BaselineSaved -> ResultUi.BaselineSaved(have, need)
         is PersistResult.Scored -> ResultUi.Scored(record)
-        is PersistResult.Rejected -> ResultUi.Rejected(problems)
+        is PersistResult.Rejected -> ResultUi.Rejected(problems, earlierChecks)
         is PersistResult.SaveFailed -> {
             Log.w(TAG, "could not save the check result: $reason")
             failed(FailureReason.SAVE_FAILED)
@@ -492,6 +501,13 @@ class AppController(private val context: Context) {
      * only falls back to the generic reason.
      */
     private fun failureReasonOf(error: Exception): FailureReason {
+        // A recording with fewer than two accelerometer readings (the sensor registered but sent nothing) is refused by
+        // the domain with an IllegalArgumentException whose message is CaptureFiles.NO_MOTION_SAMPLES_MESSAGE. The
+        // sensor exists, it only gave nothing, and trying again after closing other apps can help. The setup marks
+        // below are read from an IllegalStateException only, so this refusal is never taken for a missing sensor.
+        if (error is IllegalArgumentException && error.message.orEmpty().contains(CaptureFiles.NO_MOTION_SAMPLES_MESSAGE)) {
+            return FailureReason.SENSOR_SILENT
+        }
         val text = if (error is IllegalStateException) error.message.orEmpty() else ""
         return when {
             text.contains(NO_MOTION_SENSOR_MARK) -> FailureReason.NO_SENSOR
@@ -575,6 +591,7 @@ class AppController(private val context: Context) {
 
         /** Longer than a check's: in the field the phone must be carried to and set on the machine. */
         const val LAB_PRE_ROLL_SECONDS = 5
+
         private const val TAG = "Kaan"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_ONBOARDED = "onboarded"

@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -38,6 +40,8 @@ import app.kaan.domain.CheckRecord
 import app.kaan.domain.CheckStatus
 import app.kaan.domain.Explainer
 import app.kaan.domain.Language
+import app.kaan.ui.motion.Motion
+import app.kaan.ui.motion.rememberDrawIn
 import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.KaanTheme
 import app.kaan.ui.theme.StatusGlyph
@@ -84,10 +88,24 @@ private val RING_STROKE = 2.dp
 private val DASH_ON = 6.dp
 private val DASH_OFF = 4.dp
 
+/** The line sweeps in from the left over this long. */
+private const val LINE_DRAW_MS = Motion.SLOW_MS
+
+/** A status shape pops in from this share of its size, and the selection ring grows in from this share of its radius. */
+private const val POP_START_SCALE = 0.6f
+private const val RING_START_SCALE = 0.7f
+
 private enum class Trend { FURTHER, CLOSER, BACK_NEAR_NORMAL, STEADY }
 
 /** The colours the chart draws with, read once from the theme. */
 private class ChartColors(val line: Color, val ring: Color, val watch: Color, val changed: Color, val band: Color)
+
+/**
+ * How far the chart has drawn in, each value 0 to 1. They are read only while drawing, so a frame of the
+ * animation redraws the canvas and never recomposes the screen. [line] is the share of the line revealed,
+ * [points] has one pop per check in order, [ring] is the selection ring.
+ */
+private class ChartReveal(val line: State<Float>, val points: List<State<Float>>, val ring: State<Float>)
 
 /**
  * Maps check numbers and scores to canvas positions inside an [inset] margin. Pure arithmetic, so the
@@ -158,20 +176,29 @@ fun TrendChart(records: List<CheckRecord>, lang: Language, modifier: Modifier = 
     }
 }
 
-/** The caption under the chart. When older checks are not drawn it says so and points to History. */
+/**
+ * The caption under the chart. It explains the lines and the held point, and when older checks are not drawn it says
+ * so and points to History.
+ */
 private fun captionText(lang: Language, hasOlder: Boolean): String {
     val base = Ui.t(
         lang,
         "How far each check was from this machine's own normal, oldest to newest. Tap a point to read it. Shaded zone: this machine's normal. Dashed line: a little different. Solid line: clearly different.",
         "हर जाँच इस मशीन की अपनी सामान्य स्थिति से कितनी दूर थी, पुरानी से नई। किसी बिंदु को छूकर पढ़ें। भरी हुई पट्टी: इस मशीन की सामान्य स्थिति। धारीदार रेखा: थोड़ा अलग। ठोस रेखा: साफ़ अलग।",
     )
-    if (!hasOlder) return base
+    // The chart draws the raw distance, but the word is held back until a repeat (see Confirmation), so a point can sit above the solid line and still be marked "a little different".
+    val held = Ui.t(
+        lang,
+        "A point above the solid line can still read 'A little different': Kaan says 'Clearly different' only when the check just before it also stood out.",
+        "ठोस रेखा के ऊपर का बिंदु भी 'थोड़ा अलग' पढ़ा जा सकता है: Kaan 'साफ़ अलग' तभी कहता है जब उससे ठीक पहले की जाँच भी अलग दिखी हो।",
+    )
+    if (!hasOlder) return "$base $held"
     val older = Ui.t(
         lang,
         "Showing the last $CHART_MAX_POINTS checks. See History below.",
         "सबसे नई $CHART_MAX_POINTS जाँचें दिख रही हैं। नीचे इतिहास भी देखें।",
     )
-    return "$base $older"
+    return "$base $held $older"
 }
 
 @Composable
@@ -191,6 +218,7 @@ private fun TrendCanvas(shown: List<CheckRecord>, total: Int, pick: Int, lang: L
     val previousLabel = earlierCheckLabel(lang)
     val nextLabel = laterCheckLabel(lang)
     val last = shown.lastIndex
+    val reveal = rememberChartReveal(count = shown.size, pick = pick)
 
     // No padding modifier: the margin lives inside the drawing (see ChartScale), so the semantics and the
     // tap area cover the whole canvas and the first and last points can be tapped on their outer half too.
@@ -217,9 +245,24 @@ private fun TrendCanvas(shown: List<CheckRecord>, total: Int, pick: Int, lang: L
         val margin = Offset(PLOT_INSET_X.toPx(), PLOT_INSET_Y.toPx())
         val scale = ChartScale(size.width, size.height, margin, shown.size, yMax)
         drawGuides(scale, colors)
-        drawTrendLine(shown, scale, colors.line)
-        drawPoints(shown, pick, scale, fills, marks, colors.ring)
+        drawTrendLine(shown, scale, colors.line, reveal.line.value)
+        drawPoints(shown, pick, scale, fills, marks, colors.ring, reveal)
     }
+}
+
+/**
+ * Plays the chart in once when it first appears, and again when a check is added: the line sweeps in over
+ * [LINE_DRAW_MS], and each check pops in a little after the one before it, the whole run spread over at most
+ * [Motion.STAGGER_CAP_MS], so the shapes follow the line from left to right. The selection ring grows in over
+ * [Motion.EXIT_MS] each time the selected check changes. With animations off everything starts complete.
+ */
+@Composable
+private fun rememberChartReveal(count: Int, pick: Int): ChartReveal {
+    val line = rememberDrawIn(key = count, durationMs = LINE_DRAW_MS, easing = Motion.Settle)
+    val step = minOf(Motion.STAGGER_STEP_MS, Motion.STAGGER_CAP_MS / maxOf(count - 1, 1))
+    val points = List(count) { i -> rememberDrawIn(key = count, durationMs = Motion.ENTER_MS, delayMs = i * step) }
+    val ring = rememberDrawIn(key = pick, durationMs = Motion.EXIT_MS, easing = Motion.Settle)
+    return ChartReveal(line, points, ring)
 }
 
 /** One name for each step, shared by the visible buttons and the screen-reader actions. */
@@ -270,12 +313,18 @@ private fun DrawScope.drawGuides(scale: ChartScale, colors: ChartColors) {
     drawLine(colors.changed, Offset(scale.left, changedY), Offset(scale.right, changedY), strokeWidth = CHANGED_STROKE.toPx())
 }
 
-private fun DrawScope.drawTrendLine(shown: List<CheckRecord>, scale: ChartScale, color: Color) {
+/** The line, revealed from the left up to [reveal] (0 to 1). Fully revealed it is drawn with no clip, exactly as at rest. */
+private fun DrawScope.drawTrendLine(shown: List<CheckRecord>, scale: ChartScale, color: Color, reveal: Float) {
     val path = Path()
     shown.forEachIndexed { i, r ->
         if (i == 0) path.moveTo(scale.x(i), scale.y(r.score)) else path.lineTo(scale.x(i), scale.y(r.score))
     }
-    drawPath(path, color, style = Stroke(width = TREND_STROKE.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    val stroke = Stroke(width = TREND_STROKE.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    if (reveal >= 1f) {
+        drawPath(path, color, style = stroke)
+    } else {
+        clipRect(right = scale.left + (size.width - scale.left) * reveal) { drawPath(path, color, style = stroke) }
+    }
 }
 
 /**
@@ -290,16 +339,36 @@ private fun DrawScope.drawPoints(
     fills: Map<CheckStatus, Color>,
     marks: Map<CheckStatus, Color>,
     ringColor: Color,
+    reveal: ChartReveal,
 ) {
     val side = min(MAX_GLYPH_SIDE.toPx(), scale.step * GLYPH_SPACING_SHARE)
     shown.forEachIndexed { i, r ->
         val center = Offset(scale.x(i), scale.y(r.score))
-        val origin = Offset(center.x - side / 2f, center.y - side / 2f)
-        drawStatus(r.status, fills.getValue(r.status), marks.getValue(r.status), origin = origin, side = side)
+        drawPoint(r.status, fills.getValue(r.status), marks.getValue(r.status), center, side, reveal.points[i].value)
     }
+    // The ring belongs to its check: it never shows before that check has started to pop in.
+    val ringReveal = reveal.ring.value * reveal.points[pick].value
+    if (ringReveal <= 0f) return
     val ringCenter = Offset(scale.x(pick), scale.y(shown[pick].score))
-    drawCircle(ringColor, radius = side * RING_SHARE, center = ringCenter, style = Stroke(width = RING_STROKE.toPx()))
+    val ringRadius = side * RING_SHARE * grownScale(RING_START_SCALE, ringReveal)
+    drawCircle(
+        ringColor.copy(alpha = ringColor.alpha * ringReveal),
+        radius = ringRadius,
+        center = ringCenter,
+        style = Stroke(width = RING_STROKE.toPx()),
+    )
 }
+
+/** One status shape popping in: [pop] 0 draws nothing, 1 is the full shape. It grows from the centre and fades up as it goes. */
+private fun DrawScope.drawPoint(status: CheckStatus, fill: Color, mark: Color, center: Offset, side: Float, pop: Float) {
+    if (pop <= 0f) return
+    val popSide = side * grownScale(POP_START_SCALE, pop)
+    val origin = Offset(center.x - popSide / 2f, center.y - popSide / 2f)
+    drawStatus(status, fill.copy(alpha = fill.alpha * pop), mark.copy(alpha = mark.alpha * pop), origin = origin, side = popSide)
+}
+
+/** From [start] at progress 0 to exactly 1 at progress 1, so a finished chart is drawn at its true size. */
+private fun grownScale(start: Float, progress: Float): Float = start + (1f - start) * progress
 
 /** The chosen check as shape plus words. A polite live region, so a screen reader says it when the choice moves. */
 @Composable

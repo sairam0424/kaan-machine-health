@@ -4,7 +4,18 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,10 +35,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +79,9 @@ import app.kaan.ui.components.SectionTitle
 import app.kaan.ui.components.StatusHero
 import app.kaan.ui.components.StepDots
 import app.kaan.ui.components.TextAction
+import app.kaan.ui.motion.LocalReduceMotion
+import app.kaan.ui.motion.Motion
+import app.kaan.ui.motion.enterRise
 import app.kaan.ui.theme.StatusGlyph
 import app.kaan.ui.theme.statusPalette
 import kotlin.math.roundToInt
@@ -103,6 +118,15 @@ private val SENTENCE_BREAK = Regex("(?<=[$SENTENCE_ENDINGS])\\s+")
 private const val PERCENT_SCALE = 100
 private val REJECTED_GLYPH_SIZE = 48.dp
 private val SPINNER_SIZE = 72.dp
+
+/** How far the countdown digit travels as it leaves (up) and arrives (from below). */
+private val DIGIT_ROLL_DISTANCE = 16.dp
+
+/**
+ * The last rise index a Scored block can take. The hero above has its own reveal, so the blocks under it use 1 to 4:
+ * the staggered delay stops at 160 ms and the whole result is in by 410 ms.
+ */
+private const val MAX_RISE_INDEX = 4
 
 @Composable
 fun CheckingScreen(c: AppController, machineId: String, phase: CheckPhase) {
@@ -148,7 +172,7 @@ private fun GetReady(phase: CheckPhase.GetReady, lang: Language) {
             size = ring,
             description = Ui.t(lang, "Recording starts in ${phase.secondsLeft} seconds", "रिकॉर्डिंग ${phase.secondsLeft} सेकंड में शुरू होगी"),
         ) {
-            Text("${phase.secondsLeft}", style = ringDigitStyle(ring), color = MaterialTheme.colorScheme.primary)
+            CountdownDigit(phase.secondsLeft, ring)
         }
     }
     Text(
@@ -159,6 +183,36 @@ private fun GetReady(phase: CheckPhase.GetReady, lang: Language) {
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/**
+ * The seconds-left digit inside the ring. When the second changes the old digit rolls up and out while the new one
+ * rises in from below, so the change reads as a step of the count. The ring around it is one spoken item
+ * (it hides everything inside it), so this adds no semantics and no announcement.
+ */
+@Composable
+private fun CountdownDigit(secondsLeft: Int, ring: Dp) {
+    val isReduced = LocalReduceMotion.current
+    val rollPx = with(LocalDensity.current) { DIGIT_ROLL_DISTANCE.roundToPx() }
+    val style = ringDigitStyle(ring)
+    val color = MaterialTheme.colorScheme.primary
+    AnimatedContent(
+        targetState = secondsLeft,
+        // The container never animates its size or clips: the digit may be wider than the next one for a moment.
+        transitionSpec = { digitRoll(isReduced, rollPx) using SizeTransform(clip = false) { _, _ -> snap() } },
+        contentAlignment = Alignment.Center,
+        label = "countdownDigit",
+    ) { digit -> Text("$digit", style = style, color = color) }
+}
+
+/** Leaves in [Motion.EXIT_MS] (a close is never delayed), arrives in [Motion.ENTER_MS]; nothing when motion is reduced. */
+private fun digitRoll(isReduced: Boolean, rollPx: Int): ContentTransform {
+    if (isReduced) return EnterTransition.None togetherWith ExitTransition.None
+    val arrive = fadeIn(tween(Motion.ENTER_MS, easing = Motion.Enter)) +
+        slideInVertically(tween(Motion.ENTER_MS, easing = Motion.Enter)) { rollPx }
+    val leave = fadeOut(tween(Motion.EXIT_MS, easing = Motion.Exit)) +
+        slideOutVertically(tween(Motion.EXIT_MS, easing = Motion.Exit)) { -rollPx }
+    return arrive togetherWith leave
 }
 
 /** One short safety line, shown before the phone is pressed on a running machine. */
@@ -353,16 +407,23 @@ fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
     }
 }
 
-/** One short tap when the answer arrives. CONFIRM and REJECT exist from Android 11; older phones simply skip it. */
+/**
+ * One short tap when the answer arrives, once per result. Confirm says only that the check finished, never how the
+ * machine is: a NORMAL, WATCH, CHANGED or SIGNAL_LOST result all get the same tap. Reject is for a check that gave no
+ * usable answer. Confirm and Reject exist from Android 11; older phones simply skip it. Nothing here runs while
+ * recording: the phone lies still on the machine and its own vibration would reach the sensor.
+ */
 @Composable
 private fun ResultHaptic(result: ResultUi) {
-    val view = LocalView.current
+    val haptics = LocalHapticFeedback.current
     LaunchedEffect(result) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bad = result is ResultUi.Rejected || result is ResultUi.Failed
-            view.performHapticFeedback(if (bad) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.CONFIRM)
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) haptics.performHapticFeedback(hapticFor(result))
     }
+}
+
+private fun hapticFor(result: ResultUi): HapticFeedbackType = when (result) {
+    is ResultUi.Rejected, is ResultUi.Failed -> HapticFeedbackType.Reject
+    is ResultUi.BaselineSaved, is ResultUi.Scored -> HapticFeedbackType.Confirm
 }
 
 /**
@@ -498,39 +559,59 @@ private fun learningLine(have: Int, lang: Language): String {
     }
 }
 
+/**
+ * The rise index of each block under the status hero, top to bottom, from which blocks are present. An absent block
+ * takes no index (so there is no gap), and from the fourth block on every block shares the last index
+ * ([MAX_RISE_INDEX]). The hero above has its own reveal, so the first block is 1.
+ */
+private fun riseIndices(isPresent: List<Boolean>): List<Int> =
+    isPresent.runningFold(0) { count, present -> if (present) count + 1 else count }
+        .drop(1)
+        .map { minOf(it, MAX_RISE_INDEX) }
+
 @Composable
 private fun Scored(result: ResultUi.Scored, lang: Language) {
     val record = result.record
     val e = Explainer.explain(record, lang)
     val isFlagged = record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED
+    // The general pointer has its own lighter card (and only for a clear change), so it never reads as a measured fact.
+    val advice = e.adviceLines.filterNot { it == e.pointerLine }
+    val pointer = e.pointerLine.takeIf { record.status == CheckStatus.CHANGED }
+    // The blocks build from the top, once per result: the same key keeps a recomposition from replaying them.
+    val (changeAt, adviceAt, pointerAt, repeatAt, closingAt) =
+        riseIndices(listOf(isFlagged, advice.isNotEmpty(), pointer != null, isFlagged, true))
     StatusHero(status = record.status, lang = lang, detail = null)
 
     if (isFlagged) {
-        SectionTitle(Ui.t(lang, "What changed", "क्या बदला"))
-        KCard { ChangeBars(record.notes, lang) }
+        SectionTitle(Ui.t(lang, "What changed", "क्या बदला"), Modifier.enterRise(changeAt, result))
+        KCard(Modifier.enterRise(changeAt, result)) { ChangeBars(record.notes, lang) }
     }
-    // The general pointer has its own lighter card (and only for a clear change), so it never reads as a measured fact.
-    val advice = e.adviceLines.filterNot { it == e.pointerLine }
     if (advice.isNotEmpty()) {
-        KCard {
+        KCard(Modifier.enterRise(adviceAt, result)) {
             advice.forEach { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
         }
     }
-    if (record.status == CheckStatus.CHANGED) e.pointerLine?.let { PointerCard(it, lang) }
-    if (isFlagged) RepeatCheckCard(record, lang)
-    Text(e.footer, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (pointer != null) PointerCard(pointer, lang, Modifier.enterRise(pointerAt, result))
+    if (isFlagged) RepeatCheckCard(record, lang, Modifier.enterRise(repeatAt, result))
+    Text(
+        e.footer,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.enterRise(closingAt, result),
+    )
     Text(
         Ui.t(lang, "Kaan can raise false alarms and can miss real problems. Your own ears and a mechanic's check come first.",
             "Kaan झूठा अलार्म दे सकता है और असली समस्या चूक भी सकता है। आपके अपने कान और मैकेनिक की जाँच पहले आती है।"),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.enterRise(closingAt, result),
     )
 }
 
 /** "Look first at ..." is a guess keyed on a frequency range, so it is labelled as one and drawn quieter than the facts. */
 @Composable
-private fun PointerCard(pointer: String, lang: Language) {
-    KCard {
+private fun PointerCard(pointer: String, lang: Language, modifier: Modifier = Modifier) {
+    KCard(modifier) {
         Text(
             Ui.t(lang, "A general place to start (a guess, not a finding about this machine)",
                 "शुरू करने की एक आम जगह (अनुमान, इस मशीन के बारे में निष्कर्ष नहीं)"),
@@ -543,8 +624,8 @@ private fun PointerCard(pointer: String, lang: Language) {
 
 /** One odd check is not a trend: ask for a repeat before anyone acts, which keeps false alarms cheap. */
 @Composable
-private fun RepeatCheckCard(record: CheckRecord, lang: Language) {
-    KCard(container = MaterialTheme.colorScheme.surfaceVariant) {
+private fun RepeatCheckCard(record: CheckRecord, lang: Language, modifier: Modifier = Modifier) {
+    KCard(modifier, container = MaterialTheme.colorScheme.surfaceVariant) {
         // How much evidence there is, as a word with the number it rests on; never a percentage.
         EvidenceStrength.line(record, lang)?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -564,7 +645,7 @@ private fun Rejected(result: ResultUi.Rejected, lang: Language) {
     // Duplicates are removed and a blocked microphone replaces the "could not feel it" line for that channel.
     // A blocked microphone leads: it needs a settings change before any retry can work, and the button below then matches the headline.
     val problems = Explainer.visibleProblems(result.problems).sortedBy { if (it.code == ProblemCode.MICROPHONE_BLOCKED) 0 else 1 }
-    val text = rejectedText(problems, lang)
+    val text = rejectedText(problems, lang, result.earlierChecks)
     RejectedCard(text.headline, text.instruction, lang)
     if (problems.firstOrNull()?.code == ProblemCode.MICROPHONE_BLOCKED) {
         SecondaryButton(
@@ -624,8 +705,12 @@ private fun MoreDetails(lines: List<String>, lang: Language) {
 private fun channelPrefix(problem: Problem, lang: Language): String =
     problem.channel?.let { Explainer.channelName(it, lang) + ": " }.orEmpty()
 
-private fun problemLine(problem: Problem, lang: Language): String =
-    channelPrefix(problem, lang) + Explainer.problemText(problem.code, lang, problem.channel)
+/**
+ * One problem as a line under "More details". [earlierChecks] is how many normal checks the machine had before this
+ * one: it reaches every problem, so each INCONSISTENT_BASELINE line says the same thing as the headline.
+ */
+private fun problemLine(problem: Problem, lang: Language, earlierChecks: Int = 0): String =
+    channelPrefix(problem, lang) + Explainer.problemText(problem.code, lang, problem.channel, earlierChecks)
 
 /** What a rejected check shows: the headline, the one instruction under it (if any), and the rest for "More details". */
 private data class RejectedText(val headline: String, val instruction: String?, val details: List<String>)
@@ -637,17 +722,17 @@ private data class RejectedText(val headline: String, val instruction: String?, 
  * the details. An instruction longer than [INSTRUCTION_MAX_WORDS] words stays in the details too. The rule counts
  * sentences and words, so English and Hindi get the same structure for the same problem.
  */
-private fun rejectedText(problems: List<Problem>, lang: Language): RejectedText {
+private fun rejectedText(problems: List<Problem>, lang: Language, earlierChecks: Int = 0): RejectedText {
     val generic = Ui.t(lang, "That check could not be used", "यह जाँच इस्तेमाल नहीं हो सकी")
     val first = problems.firstOrNull() ?: return RejectedText(generic, null, emptyList())
-    val sentences = splitSentences(Explainer.problemText(first.code, lang, first.channel))
+    val sentences = splitSentences(Explainer.problemText(first.code, lang, first.channel, earlierChecks))
     val lead = sentences.firstOrNull()?.takeIf { wordCount(it) <= HEADLINE_MAX_WORDS }
-        ?: return RejectedText(generic, null, problems.map { problemLine(it, lang) })
+        ?: return RejectedText(generic, null, problems.map { problemLine(it, lang, earlierChecks) })
     val instruction = sentences.getOrNull(1)?.takeIf { wordCount(it) <= INSTRUCTION_MAX_WORDS }
     val remaining = sentences.drop(if (instruction == null) 1 else 2).joinToString(" ")
     val prefix = channelPrefix(first, lang)
     val firstDetails = if (remaining.isEmpty()) emptyList() else listOf(prefix + remaining)
-    val others = problems.drop(1).map { problemLine(it, lang) }
+    val others = problems.drop(1).map { problemLine(it, lang, earlierChecks) }
     return RejectedText(prefix + lead, instruction, firstDetails + others)
 }
 
@@ -668,7 +753,10 @@ private fun failureMessage(result: ResultUi.Failed, lang: Language): String =
 
 @Composable
 private fun Failed(result: ResultUi.Failed, lang: Language) {
-    KCard(modifier = Modifier.mergedRow().asAnnouncedHeading(), container = MaterialTheme.colorScheme.errorContainer) {
+    KCard(
+        modifier = Modifier.enterRise(0, result).mergedRow().asAnnouncedHeading(),
+        container = MaterialTheme.colorScheme.errorContainer,
+    ) {
         Text(
             Ui.t(lang, "Something went wrong", "कुछ गड़बड़ हो गई"),
             style = MaterialTheme.typography.headlineSmall,

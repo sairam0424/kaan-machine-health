@@ -25,6 +25,7 @@ fun AboutScreen(c: AppController) {
         onBack = c::closeAbout,
     ) {
         WhatKaanDoes(lang)
+        RepeatRule(lang)
         SectionTitle(Ui.t(lang, "Limits", "सीमाएँ"), modifier = Modifier.asHeading())
         LimitsCards(lang)
         PrototypeStatus(lang)
@@ -72,6 +73,28 @@ private fun WhatKaanDoes(lang: Language) {
             "Kaan मशीन की आवाज़ सुनता है और उसका कंपन महसूस करता है। वह सीखता है कि मशीन आम तौर पर कैसे चलती है, और उसके अपने सामान्य से बदलाव होने पर बताता है।"),
         Ui.t(lang, "It does not say what is wrong, and it does not replace a mechanic.",
             "यह नहीं बताता कि गड़बड़ क्या है, और मैकेनिक की जगह नहीं लेता।"),
+    )
+}
+
+/**
+ * The repeat rule in plain words (see Confirmation and EvidenceStrength in the domain): a first check that stands out
+ * is shown as "A little different" and a repeat is asked for; "Clearly different" needs a check that is far from normal
+ * and the check just before it, within [Confirmation.WINDOW_MS] (14 days), also flagged; the evidence line is a word
+ * (low, medium or strong) with the number of checks behind it and is not a probability.
+ */
+@Composable
+private fun RepeatRule(lang: Language) {
+    SectionTitle(
+        Ui.t(lang, "Why Kaan asks you to check again", "Kaan दोबारा जाँच करने को क्यों कहता है"),
+        modifier = Modifier.asHeading(),
+    )
+    BodyCard(
+        Ui.t(lang, "One odd check is not an answer. The first time a check stands out, Kaan says 'A little different' and asks you to check again.",
+            "एक अलग जाँच से कुछ पक्का नहीं होता। जब कोई जाँच पहली बार अलग दिखती है, तो Kaan 'थोड़ा अलग' बताता है और दोबारा जाँचने को कहता है।"),
+        Ui.t(lang, "Kaan says 'Clearly different' only when a check is far from normal and the check just before it, made within the last 14 days, also stood out.",
+            "Kaan 'साफ़ अलग' तभी कहता है जब कोई जाँच सामान्य से बहुत दूर हो और उससे ठीक पहले की जाँच, पिछले 14 दिन के अंदर की, भी अलग दिखी हो।"),
+        Ui.t(lang, "A result that shows a difference also has a line that starts 'Evidence that it changed'. It is a word (low, medium or strong) with the number of checks behind it, not a percentage or a chance.",
+            "जिस नतीजे में फ़र्क दिखे, उसमें 'बदलाव का प्रमाण' नाम की एक पंक्ति भी होती है। यह एक शब्द (कम, मध्यम या मज़बूत) और उसके पीछे की जाँचों की गिनती है, कोई प्रतिशत या संभावना नहीं।"),
     )
 }
 
