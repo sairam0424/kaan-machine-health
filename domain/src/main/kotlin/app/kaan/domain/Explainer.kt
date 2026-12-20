@@ -4,6 +4,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -37,8 +38,10 @@ class Explanation(
 object Explainer {
     private const val MINUTE_MS = 60_000L
     private const val HOUR_MS = 60 * MINUTE_MS
-    private const val DAY_MS = 24 * HOUR_MS
-    private const val WEEK_MS = 7 * DAY_MS
+    private const val DAYS_IN_WEEK = 7L
+
+    /** A baseline of one or two checks is still being learned: the earlier check may be the odd one. */
+    private val EARLY_BASELINE_CHECKS = 1 until CheckEngine.BASELINE_CHECKS
 
     private val EN_DAY_MONTH = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
     private val EN_DAY_MONTH_YEAR = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
@@ -141,25 +144,33 @@ object Explainer {
         }
     }
 
-    /** "just now", "3 hours ago", "yesterday", or a date (in the chosen language) for older checks. */
+    /**
+     * "just now", "3 minutes ago", "3 hours ago", "yesterday", "3 days ago", or a date (in the chosen language) for
+     * older checks. Past the first hour the words follow the calendar in [zone], not the length of the gap: a check
+     * from the date before today is "yesterday" even when it was under 24 hours ago, and one from two dates back is
+     * "2 days ago" even when it was only just over 24 hours ago.
+     */
     fun relativeTime(thenMs: Long, nowMs: Long, lang: Language, zone: ZoneId): String {
         val diff = nowMs - thenMs
-        val minutes = diff / MINUTE_MS
-        val hours = diff / HOUR_MS
-        val days = diff / DAY_MS
+        if (diff < MINUTE_MS) return t(lang, "just now", "अभी")
+        // Under an hour is always minutes, even across midnight: "yesterday" for a check made 20 minutes ago would be wrong.
+        if (diff < HOUR_MS) {
+            val minutes = diff / MINUTE_MS
+            return t(lang, "$minutes min ago", "$minutes मिनट पहले")
+        }
+        val then = Instant.ofEpochMilli(thenMs).atZone(zone)
+        val now = Instant.ofEpochMilli(nowMs).atZone(zone)
+        val daysBack = ChronoUnit.DAYS.between(then.toLocalDate(), now.toLocalDate())
         return when {
-            diff < MINUTE_MS -> t(lang, "just now", "अभी")
-            diff < HOUR_MS -> t(lang, "$minutes min ago", "$minutes मिनट पहले")
-            diff < DAY_MS -> if (hours == 1L) t(lang, "1 hour ago", "1 घंटा पहले") else t(lang, "$hours hours ago", "$hours घंटे पहले")
-            diff < 2 * DAY_MS -> t(lang, "yesterday", "कल")
-            diff < WEEK_MS -> t(lang, "$days days ago", "$days दिन पहले")
-            else -> {
-                val then = Instant.ofEpochMilli(thenMs).atZone(zone)
-                val sameYear = then.year == Instant.ofEpochMilli(nowMs).atZone(zone).year
-                dateText(then, lang, withYear = !sameYear)
-            }
+            daysBack <= 0L -> hoursAgo(diff / HOUR_MS, lang)
+            daysBack == 1L -> t(lang, "yesterday", "कल")
+            daysBack < DAYS_IN_WEEK -> t(lang, "$daysBack days ago", "$daysBack दिन पहले")
+            else -> dateText(then, lang, withYear = then.year != now.year)
         }
     }
+
+    private fun hoursAgo(hours: Long, lang: Language): String =
+        if (hours == 1L) t(lang, "1 hour ago", "1 घंटा पहले") else t(lang, "$hours hours ago", "$hours घंटे पहले")
 
     /** "12 Dec" or "12 Dec 2025" in English; "12 दिसंबर" or "12 दिसंबर 2025" in Hindi. */
     private fun dateText(then: ZonedDateTime, lang: Language, withYear: Boolean): String = when (lang) {
@@ -175,9 +186,13 @@ object Explainer {
 
     /**
      * What went wrong and what to do about it. [channel] matters for UNSTEADY: a steady hand cannot
-     * fix a microphone that hears changing room noise.
+     * fix a microphone that hears changing room noise. [earlierChecks] is how many normal checks the machine
+     * holds (null when not known) and matters for INCONSISTENT_BASELINE: with only one or two, the earlier check
+     * may be the odd one, so the text says so and offers to start over. Every other code ignores it.
      */
-    fun problemText(code: ProblemCode, lang: Language, channel: Channel? = null): String = when {
+    fun problemText(code: ProblemCode, lang: Language, channel: Channel? = null, earlierChecks: Int? = null): String = when {
+        code == ProblemCode.INCONSISTENT_BASELINE && earlierChecks != null && earlierChecks in EARLY_BASELINE_CHECKS ->
+            earlyInconsistentBaselineText(lang)
         code == ProblemCode.UNSTEADY && channel == Channel.SOUND -> t(lang,
             "The sound kept changing during the recording (other machines or people nearby). Wait for a steadier moment and try again.",
             "रिकॉर्डिंग के दौरान आवाज़ बदलती रही (पास की दूसरी मशीनें या लोग)। आवाज़ ज़्यादा स्थिर होने तक रुकें और फिर कोशिश करें।")
@@ -197,6 +212,14 @@ object Explainer {
             .filterNot { it.code == ProblemCode.TOO_QUIET && it.channel in blocked }
             .distinctBy { it.code to it.channel }
     }
+
+    /**
+     * The refusal while the baseline holds only one or two checks. The second sentence is the one the result card
+     * shows under its headline, so it carries the way out; the old advice (press in the same spot) follows it.
+     */
+    private fun earlyInconsistentBaselineText(lang: Language): String = t(lang,
+        "This check is very different from the earlier normal checks. An earlier check may have been the odd one, so you can start over with \"Learn normal again\". Or press the phone in the same spot with the machine running normally and try again.",
+        "यह जाँच पहले की सामान्य जाँचों से बहुत अलग है। हो सकता है पहले की कोई जाँच अलग रही हो; \"सामान्य स्थिति फिर से सिखाएँ\" चुनकर दोबारा शुरू करें। या मशीन के सामान्य चलते समय फ़ोन को उसी जगह दबाकर फिर कोशिश करें।")
 
     private fun genericProblemText(code: ProblemCode, lang: Language): String = when (code) {
         ProblemCode.TOO_SHORT -> t(lang,

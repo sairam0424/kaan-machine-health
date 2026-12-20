@@ -645,7 +645,7 @@ private fun Rejected(result: ResultUi.Rejected, lang: Language) {
     // Duplicates are removed and a blocked microphone replaces the "could not feel it" line for that channel.
     // A blocked microphone leads: it needs a settings change before any retry can work, and the button below then matches the headline.
     val problems = Explainer.visibleProblems(result.problems).sortedBy { if (it.code == ProblemCode.MICROPHONE_BLOCKED) 0 else 1 }
-    val text = rejectedText(problems, lang)
+    val text = rejectedText(problems, lang, result.earlierChecks)
     RejectedCard(text.headline, text.instruction, lang)
     if (problems.firstOrNull()?.code == ProblemCode.MICROPHONE_BLOCKED) {
         SecondaryButton(
@@ -718,10 +718,10 @@ private data class RejectedText(val headline: String, val instruction: String?, 
  * the details. An instruction longer than [INSTRUCTION_MAX_WORDS] words stays in the details too. The rule counts
  * sentences and words, so English and Hindi get the same structure for the same problem.
  */
-private fun rejectedText(problems: List<Problem>, lang: Language): RejectedText {
+private fun rejectedText(problems: List<Problem>, lang: Language, earlierChecks: Int = 0): RejectedText {
     val generic = Ui.t(lang, "That check could not be used", "यह जाँच इस्तेमाल नहीं हो सकी")
     val first = problems.firstOrNull() ?: return RejectedText(generic, null, emptyList())
-    val sentences = splitSentences(Explainer.problemText(first.code, lang, first.channel))
+    val sentences = splitSentences(Explainer.problemText(first.code, lang, first.channel, earlierChecks))
     val lead = sentences.firstOrNull()?.takeIf { wordCount(it) <= HEADLINE_MAX_WORDS }
         ?: return RejectedText(generic, null, problems.map { problemLine(it, lang) })
     val instruction = sentences.getOrNull(1)?.takeIf { wordCount(it) <= INSTRUCTION_MAX_WORDS }
