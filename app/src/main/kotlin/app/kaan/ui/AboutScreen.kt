@@ -28,6 +28,7 @@ fun AboutScreen(c: AppController) {
         SectionTitle(Ui.t(lang, "Limits", "सीमाएँ"), modifier = Modifier.asHeading())
         LimitsCards(lang)
         PrototypeStatus(lang)
+        NarratorSettingsSection(c, lang)
         WhatIsStored(lang)
         HowToDelete(lang)
     }
@@ -92,6 +93,8 @@ private fun WhatIsStored(lang: Language) {
             "हर मशीन का अपना सामान्य और उसकी जाँचों का इतिहास इसी फ़ोन में रहता है। आम जाँच में कोई रिकॉर्डिंग नहीं रखी जाती।"),
         Ui.t(lang, "Only the Field recording screen can save a raw recording, and only when you ask it to. That screen also has Delete all recordings.",
             "सिर्फ़ फ़ील्ड रिकॉर्डिंग स्क्रीन आपके कहने पर पूरी रिकॉर्डिंग सहेज सकती है। उसी स्क्रीन में 'Delete all recordings' (सारी रिकॉर्डिंग हटाएँ) का बटन है।"),
+        Ui.t(lang, "If you choose an AI model file, a copy of it is kept in the app's own storage on this phone.",
+            "अगर आप AI मॉडल फ़ाइल चुनते हैं, तो उसकी एक कॉपी इस फ़ोन में ऐप के अपने स्टोरेज में रखी जाती है।"),
     )
 }
 
@@ -103,6 +106,8 @@ private fun HowToDelete(lang: Language) {
             "मशीन हटाने के लिए उसे खोलें और उसके मेनू में 'यह मशीन हटाएँ' चुनें।"),
         Ui.t(lang, "To delete saved recordings, open Field recording from the menu on the machine list and tap Delete all recordings.",
             "सहेजी हुई रिकॉर्डिंग हटाने के लिए मशीनों की सूची के मेनू से 'फ़ील्ड रिकॉर्डिंग' खोलें और 'Delete all recordings' (सारी रिकॉर्डिंग हटाएँ) दबाएँ।"),
+        Ui.t(lang, "To delete the AI model file, use Remove model file in the AI explanation section above.",
+            "AI मॉडल फ़ाइल हटाने के लिए ऊपर AI व्याख्या वाले हिस्से में 'मॉडल फ़ाइल हटाएँ' दबाएँ।"),
     )
 }
 

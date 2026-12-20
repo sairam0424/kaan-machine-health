@@ -346,7 +346,7 @@ fun ResultScreen(c: AppController, machineId: String, result: ResultUi) {
         Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         when (result) {
             is ResultUi.BaselineSaved -> BaselineSaved(result, lang)
-            is ResultUi.Scored -> Scored(result, lang)
+            is ResultUi.Scored -> Scored(result, lang, aiExplanation = { NarratorCard(c, result.record, lang) })
             is ResultUi.Rejected -> Rejected(result, lang)
             is ResultUi.Failed -> Failed(result, lang)
         }
@@ -499,7 +499,7 @@ private fun learningLine(have: Int, lang: Language): String {
 }
 
 @Composable
-private fun Scored(result: ResultUi.Scored, lang: Language) {
+private fun Scored(result: ResultUi.Scored, lang: Language, aiExplanation: @Composable () -> Unit) {
     val record = result.record
     val e = Explainer.explain(record, lang)
     val isFlagged = record.status == CheckStatus.WATCH || record.status == CheckStatus.CHANGED
@@ -516,6 +516,8 @@ private fun Scored(result: ResultUi.Scored, lang: Language) {
             advice.forEach { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
         }
     }
+    // Optional, off by default: the model's wording of the findings, shown only after every number was checked.
+    aiExplanation()
     if (record.status == CheckStatus.CHANGED) e.pointerLine?.let { PointerCard(it, lang) }
     if (isFlagged) RepeatCheckCard(record, lang)
     Text(e.footer, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

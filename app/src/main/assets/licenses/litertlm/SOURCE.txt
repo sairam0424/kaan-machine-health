@@ -1,0 +1,1 @@
+LICENSE and THIRD_PARTY_NOTICE.txt are copied unchanged from litertlm-android-0.21.0.aar (com.google.ai.edge.litertlm), the on-device model runtime used by the optional AI explanation. The runtime is licensed under Apache-2.0.

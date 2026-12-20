@@ -34,6 +34,7 @@ import app.kaan.domain.Problem
 import app.kaan.domain.SampleMachine
 import app.kaan.domain.ScanLifecycle
 import app.kaan.domain.ScanPhase
+import app.kaan.narrator.NarratorService
 import app.kaan.ui.Ui
 import java.io.File
 import java.time.ZoneId
@@ -142,6 +143,9 @@ class AppController(private val context: Context) {
 
     /** The rules for one scan at a time: countdown, recording, then analysing and saving. */
     private val scan = ScanLifecycle()
+
+    /** The optional on-device AI explanation (off by default; see [NarratorService]). */
+    val narrator = NarratorService(context)
 
     var machines by mutableStateOf(emptyList<Machine>()); private set
     var unreadableFiles by mutableStateOf(emptyList<String>()); private set
@@ -311,6 +315,8 @@ class AppController(private val context: Context) {
 
     /** The sensors stop when the app is not visible, so a recording cannot continue in the background. */
     fun onActivityStopped() {
+        // The language model holds hundreds of MB and must not run while the app is away: stop it and give the memory back.
+        narrator.pause()
         if (scan.onLeftScreen() != LeftScreenAction.STOP_AND_TELL) return
         // Do not bury a message the user has not read yet (for example a failed save).
         if (notice == null) {
@@ -331,6 +337,8 @@ class AppController(private val context: Context) {
             return
         }
         if (!scan.start()) return
+        // The model must never compete with the accelerometer and microphone for the processor during a recording.
+        narrator.pause()
         // A machine whose sound baseline was made with one microphone source must be checked with the same one.
         val requiredSource = machine.sound?.audioSource
         // The first checks teach the machine's normal and are done by people still learning the spot: more time to place the phone.
@@ -382,6 +390,8 @@ class AppController(private val context: Context) {
     /** Records 30 seconds and saves the raw data without scoring it (field recordings). */
     fun startLab(label: String) {
         if (!scan.start()) return
+        // Same rule as for a check: the model must not compete with the sensors while they record.
+        narrator.pause()
         lab = LabUi.GetReady(LAB_PRE_ROLL_SECONDS)
         Thread({
             try {
