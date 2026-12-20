@@ -19,6 +19,8 @@ android {
         targetSdk = 36
         versionCode = 5
         versionName = "0.5.1"
+        // Only the instrumented accessibility tests under src/androidTest use this; the shipped app does not.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -66,4 +68,11 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.20.0")
+
+    // Instrumented accessibility tests (src/androidTest). Test-only: none of these is in the release app, and
+    // ui-test-manifest only adds the test host activity to the debug build.
+    // Keep this BOM version equal to the one on the implementation(platform(...)) line above.
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
