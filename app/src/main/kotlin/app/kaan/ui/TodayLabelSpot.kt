@@ -3,6 +3,9 @@ package app.kaan.ui
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import app.kaan.domain.Language
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.ceil
 import kotlin.math.hypot
 
@@ -73,3 +76,14 @@ private fun lineCrosses(points: List<Offset>, rect: Rect): Boolean {
 }
 
 private const val SAMPLE_PX = 3f
+
+/**
+ * The word written by the newest point on the trend: "Today" only when that check was made on today's date in [zone];
+ * otherwise "Latest", so the chart never says "Today" beside a check from last week. A check dated in the future
+ * (a phone clock set back) is "Latest" too.
+ */
+internal fun newestPointWord(thenMs: Long, nowMs: Long, zone: ZoneId, lang: Language): String {
+    val then = Instant.ofEpochMilli(thenMs).atZone(zone).toLocalDate()
+    val now = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    return if (then == now) Ui.t(lang, "Today", "आज") else Ui.t(lang, "Latest", "नवीनतम")
+}

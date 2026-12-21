@@ -3,6 +3,9 @@ package app.kaan.ui
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import app.kaan.domain.Language
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -95,5 +98,28 @@ class TodayLabelSpotTest {
 
         assertTrue(plate.left >= bounds.left && plate.right <= bounds.right)
         assertTrue(plate.top >= bounds.top && plate.bottom <= bounds.bottom)
+    }
+    private val ist = ZoneId.of("Asia/Kolkata")
+    private fun ms(day: Int, hour: Int, minute: Int) = ZonedDateTime.of(2026, 12, day, hour, minute, 0, 0, ist).toInstant().toEpochMilli()
+
+    @Test
+    fun theNewestPointSaysTodayOnlyForACheckMadeToday() {
+        val now = ms(21, 14, 0)
+        assertEquals("Today", newestPointWord(ms(21, 11, 0), now, ist, Language.EN))
+        assertEquals("आज", newestPointWord(ms(21, 11, 0), now, ist, Language.HI))
+        assertEquals("Latest", newestPointWord(ms(14, 12, 4), now, ist, Language.EN))
+        assertEquals("नवीनतम", newestPointWord(ms(14, 12, 4), now, ist, Language.HI))
+    }
+
+    @Test
+    fun theWordFollowsTheCalendarNotTheLengthOfTheGap() {
+        // 23:50 to 00:10 is twenty minutes but two dates; 00:10 to 23:50 is almost a day but one date.
+        assertEquals("Latest", newestPointWord(ms(20, 23, 50), ms(21, 0, 10), ist, Language.EN))
+        assertEquals("Today", newestPointWord(ms(21, 0, 10), ms(21, 23, 50), ist, Language.EN))
+    }
+
+    @Test
+    fun aCheckFromTheFutureIsLatestNotToday() {
+        assertEquals("Latest", newestPointWord(ms(22, 9, 0), ms(21, 14, 0), ist, Language.EN))
     }
 }

@@ -59,6 +59,7 @@ import app.kaan.ui.theme.KaanTheme
 import app.kaan.ui.theme.StatusGlyph
 import app.kaan.ui.theme.drawStatus
 import app.kaan.ui.theme.statusPalette
+import java.time.ZoneId
 import kotlin.math.max
 import kotlin.math.min
 
@@ -265,7 +266,8 @@ private fun TrendCanvas(shown: List<CheckRecord>, total: Int, pick: Int, lang: L
     val labelBold = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
     val clearlyLabel = Ui.t(lang, "Clearly different above this line", "इस रेखा के ऊपर साफ़ अलग")
     val usualLabel = Ui.t(lang, "Usual for this machine", "इस मशीन के लिए सामान्य")
-    val todayLabel = Ui.t(lang, "Today", "आज")
+    val newestAt = shown.last().atEpochMs
+    val todayLabel = remember(newestAt, lang) { newestPointWord(newestAt, System.currentTimeMillis(), ZoneId.systemDefault(), lang) }
     val yMax = max(MIN_Y_MAX, shown.maxOf { it.score }.coerceAtMost(CLIP_SCORE) * 1.1)
     val description = chartDescription(shown, total, lang)
     val previousLabel = earlierCheckLabel(lang)
@@ -393,7 +395,7 @@ private fun DrawScope.drawGuides(
 }
 
 /**
- * "Today" beside the newest point, on the side the line is not on: when the checks are rising the line comes in from below, so
+ * "Today" (or "Latest" when that check is not from today) beside the newest point, on the side the line is not on: when the checks are rising the line comes in from below, so
  * the word goes above and to the left; when they are falling it goes below. A faint page-coloured plate keeps it readable if it
  * still crosses a guide.
  */
