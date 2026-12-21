@@ -75,6 +75,10 @@ import kotlin.math.abs
  */
 private const val LARGE_TEXT_SCALE = 1.3f
 
+/** True when the user's text size is large (1.3x or more): the screens that cannot fit rearrange themselves. */
+@Composable
+internal fun isLargeText(): Boolean = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
+
 /** Screens narrower than this (dp) also get the language switch on its own row: a 360 dp phone cannot fit both. */
 private const val NARROW_SCREEN_WIDTH_DP = 380
 

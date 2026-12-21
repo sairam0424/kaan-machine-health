@@ -204,7 +204,7 @@ internal fun sortMachinesForHome(machines: List<Machine>): List<Machine> =
 private fun homeRank(machine: Machine): Int {
     if (machine.isSample) return RANK_SAMPLE
     if (!machine.baselineComplete) return RANK_LEARNING
-    return when (machine.checks.lastOrNull()?.status) {
+    return when (machine.currentCheck?.status) {
         CheckStatus.CHANGED -> RANK_CHANGED
         CheckStatus.WATCH -> RANK_WATCH
         CheckStatus.SIGNAL_LOST -> RANK_SIGNAL_LOST
@@ -215,27 +215,12 @@ private fun homeRank(machine: Machine): Int {
 
 private fun lastActivityMs(machine: Machine): Long = machine.checks.lastOrNull()?.atEpochMs ?: machine.createdAtEpochMs
 
-private fun needsLook(machine: Machine): Boolean {
-    if (!machine.baselineComplete) return false
-    val status = machine.checks.lastOrNull()?.status ?: return false
-    return status != CheckStatus.NORMAL
-}
-
-/** Worst first: a machine that changed outranks one to watch, which outranks one whose signal was lost. */
-private val FLAG_SEVERITY_ORDER = listOf(CheckStatus.CHANGED, CheckStatus.WATCH, CheckStatus.SIGNAL_LOST)
-
 /**
  * The latest status of the worst flagged real machine in [machines] (changed, then to watch, then signal
  * lost), or null when none is flagged. It picks the shape of the summary glyph, so the line never draws the
- * "to watch" shape for a machine that changed. Pure, so it can be tested without a screen.
+ * "to watch" shape for a machine that changed. The rule lives in the domain (and is tested there, in CI).
  */
-internal fun worstFlaggedStatus(machines: List<Machine>): CheckStatus? {
-    val flagged = machines
-        .filter { !it.isSample && needsLook(it) }
-        .mapNotNull { it.checks.lastOrNull()?.status }
-        .toSet()
-    return FLAG_SEVERITY_ORDER.firstOrNull { it in flagged }
-}
+internal fun worstFlaggedStatus(machines: List<Machine>): CheckStatus? = HomeSummary.worstFlagged(machines)
 
 /** How many machines, and how many need a look: the first thing the owner of several machines wants. */
 @Composable
@@ -320,7 +305,7 @@ private fun MachineCard(machine: Machine, lang: Language, onClick: () -> Unit) {
 /** A real machine: its latest status shape (or its learning ring), name, last check, and a chevron that says "opens". */
 @Composable
 private fun RealMachineCard(machine: Machine, lang: Language, onClick: () -> Unit) {
-    val last = machine.checks.lastOrNull()
+    val last = machine.currentCheck
     KCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (machine.baselineComplete && last != null) {
@@ -352,14 +337,14 @@ private fun MachineNameText(machine: Machine, lang: Language) {
 
 private fun machineSubtitle(machine: Machine, lang: Language): String {
     val kind = Ui.kindName(machine.kind, lang)
-    val last = machine.checks.lastOrNull() ?: return kind
+    val last = machine.currentCheck ?: return kind
     val ago = Ui.ago(last.atEpochMs, lang)
     return kind + " · " + Ui.t(lang, "Checked $ago", "$ago जाँची गई")
 }
 
 @Composable
 private fun MachineStateLine(machine: Machine, lang: Language) {
-    val last = machine.checks.lastOrNull()
+    val last = machine.currentCheck
     when {
         !machine.baselineComplete -> Text(
             Ui.t(lang, "Learning its normal: ${machine.baselineChecks} of ${CheckEngine.BASELINE_CHECKS} checks",

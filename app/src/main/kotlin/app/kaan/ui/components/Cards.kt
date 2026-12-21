@@ -27,6 +27,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.kaan.domain.CheckStatus
 import app.kaan.domain.Explainer
@@ -104,7 +107,8 @@ fun KCard(
         val interactionSource = remember { MutableInteractionSource() }
         Card(
             onClick = onClick,
-            modifier = modifier.fillMaxWidth().pressScale(interactionSource),
+            // Material's card with onClick does not say it is a button, so a screen reader would read a tappable card as plain text.
+            modifier = modifier.fillMaxWidth().pressScale(interactionSource).semantics { role = Role.Button },
             shape = MaterialTheme.shapes.medium,
             colors = colors,
             border = stroke,

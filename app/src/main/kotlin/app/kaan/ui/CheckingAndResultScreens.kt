@@ -80,6 +80,7 @@ import app.kaan.ui.components.SectionTitle
 import app.kaan.ui.components.StatusHero
 import app.kaan.ui.components.StepDots
 import app.kaan.ui.components.TextAction
+import app.kaan.ui.components.isLargeText
 import app.kaan.ui.motion.LocalReduceMotion
 import app.kaan.ui.motion.Motion
 import app.kaan.ui.motion.enterRise
@@ -128,25 +129,54 @@ private const val MAX_RISE_INDEX = 4
 
 @Composable
 fun CheckingScreen(c: AppController, machineId: String, phase: CheckPhase) {
-    val lang = c.language
-    val name = c.machine(machineId)?.name ?: "Kaan"
+    CheckingFrame(title = c.machine(machineId)?.name ?: "Kaan", lang = c.language, phase = phase, onCancel = { c.requestCancel() })
+}
+
+/** The whole check screen without the controller, so the instrumented accessibility tests can compose it with a made-up phase. */
+@Composable
+internal fun CheckingFrame(title: String, lang: Language, phase: CheckPhase, onCancel: () -> Unit) {
+    val isLarge = isLargeText()
+    // Whether the "very little vibration" hint shows is decided here and not inside the recording body: at large text the
+    // body does not fit and scrolls, and a phone pressed on a machine cannot be scrolled, so the hint then lives in the
+    // pinned bar under Cancel, which does not scroll with the body.
+    val hintShowing = rememberQuietHintShowing(phase)
     ScreenFrame(
-        title = name,
+        title = title,
         lang = lang,
         onToggleLanguage = null,
         // While analysing there is nothing to press, so no bar at all rather than an empty one.
         bottomBar = if (phase is CheckPhase.Analysing) {
             null
         } else {
-            { SecondaryButton(Ui.t(lang, "Cancel", "रद्द करें"), onClick = { c.requestCancel() }) }
+            {
+                // Cancel first: the bar keeps its first child in view when it has to scroll (a short screen at large text),
+                // and Cancel must never be the thing that scrolls away. The hint is a live region, so it is spoken anyway.
+                SecondaryButton(Ui.t(lang, "Cancel", "रद्द करें"), onClick = onCancel)
+                if (hintShowing && isLarge) QuietHintCard(lang)
+            }
         },
     ) {
         when (phase) {
             is CheckPhase.GetReady -> GetReady(phase, lang)
-            is CheckPhase.Recording -> Recording(phase, lang)
+            is CheckPhase.Recording -> Recording(phase, lang, showHint = hintShowing && !isLarge)
             CheckPhase.Analysing -> Analysing(lang)
         }
     }
+}
+
+/**
+ * True while the "very little vibration" hint should show: the recording is past [QUIET_HINT_AFTER_MS] and the vibration
+ * has stayed under the gate's line for the last few seconds. The hint is about what the phone feels now: a "highest so far"
+ * would be switched off for good by one early bump (the start buzz, a hand settling the phone).
+ */
+@Composable
+private fun rememberQuietHintShowing(phase: CheckPhase): Boolean {
+    val recording = phase as? CheckPhase.Recording
+    var readings by remember { mutableStateOf(emptyList<LevelReading>()) }
+    LaunchedEffect(recording?.elapsedMs) {
+        if (recording != null) readings = QuietHint.withReading(readings, LevelReading(recording.elapsedMs, recording.vibration))
+    }
+    return recording != null && recording.elapsedMs >= QUIET_HINT_AFTER_MS && QuietHint.isQuiet(readings, recording.elapsedMs)
 }
 
 @Composable
@@ -226,14 +256,9 @@ private fun SafetyCaution(lang: Language) {
     )
 }
 
-/** The recording screen's content. Internal so the instrumented accessibility tests can compose it with a made-up phase. */
+/** The recording screen's body. [showHint] is true when the quiet-vibration hint belongs in the body (at large text it is in the pinned bar). */
 @Composable
-internal fun Recording(phase: CheckPhase.Recording, lang: Language) {
-    // The last few seconds of the live vibration level. The hint is about what the phone feels now: a "highest so far"
-    // would be switched off for good by one early bump (the start buzz, a hand settling the phone).
-    var readings by remember { mutableStateOf(emptyList<LevelReading>()) }
-    LaunchedEffect(phase.elapsedMs) { readings = QuietHint.withReading(readings, LevelReading(phase.elapsedMs, phase.vibration)) }
-
+private fun Recording(phase: CheckPhase.Recording, lang: Language, showHint: Boolean) {
     val seconds = (phase.elapsedMs / 1000).toInt()
     val totalSeconds = (phase.totalMs / 1000).toInt()
     Text(
@@ -243,9 +268,8 @@ internal fun Recording(phase: CheckPhase.Recording, lang: Language) {
         modifier = Modifier.asAnnouncedHeading(),
     )
     RecordingRing(phase, seconds, totalSeconds, lang)
-    MilestoneAnnouncement(seconds, totalSeconds, lang)
     LiveMeters(phase, lang)
-    if (phase.elapsedMs >= QUIET_HINT_AFTER_MS && QuietHint.isQuiet(readings, phase.elapsedMs)) QuietHintCard(lang)
+    if (showHint) QuietHintCard(lang)
     Text(
         Ui.t(lang, "Keep this screen open. Recording stops if you leave the app.", "यह स्क्रीन खुली रखें। ऐप छोड़ने पर रिकॉर्डिंग रुक जाती है।"),
         style = MaterialTheme.typography.bodyMedium,
@@ -274,6 +298,8 @@ private fun RecordingRing(phase: CheckPhase.Recording, seconds: Int, totalSecond
                 )
             }
         }
+        // Inside this column and not beside it: in the screen's spaced column the 1 dp node cost 13 dp of height.
+        MilestoneAnnouncement(seconds, totalSeconds, lang)
     }
 }
 

@@ -17,11 +17,13 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -31,7 +33,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.kaan.CheckPhase
+import app.kaan.domain.CheckStatus
 import app.kaan.domain.Language
+import app.kaan.domain.SampleMachine
+import app.kaan.ui.components.KCard
 import app.kaan.ui.components.LanguageToggle
 import app.kaan.ui.components.LevelMeter
 import app.kaan.ui.components.PrimaryButton
@@ -41,6 +46,8 @@ import app.kaan.ui.components.SecondaryButton
 import app.kaan.ui.components.TextAction
 import app.kaan.ui.theme.KaanTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -65,6 +72,9 @@ class AccessibilitySemanticsTest {
     private val isPolite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
     private val isNotLive = SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion)
     private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
+
+    /** 25 of 30 seconds in, with no vibration felt at all: the amber hint is showing. */
+    private fun quietRecording() = CheckPhase.Recording(25_000L, 30_000L, vibration = 0f, sound = 0f)
 
     @Test
     fun theRecordingRingIsOneSpokenItemAndNeverALiveRegion() {
@@ -110,7 +120,7 @@ class AccessibilitySemanticsTest {
         var elapsedMs by mutableLongStateOf(12_000L)
         // A strong vibration reading, so the "very little vibration" hint (also a live region) stays out of this test.
         rule.setContent {
-            KaanTheme { Column { Recording(CheckPhase.Recording(elapsedMs, 30_000L, vibration = 0.9f, sound = 0.5f), Language.EN) } }
+            KaanTheme { CheckingFrame("Test pump", Language.EN, CheckPhase.Recording(elapsedMs, 30_000L, vibration = 0.9f, sound = 0.5f), onCancel = {}) }
         }
         rule.onNodeWithContentDescription("10 seconds done, 20 to go").assert(isPolite)
         elapsedMs = 25_000L
@@ -127,7 +137,7 @@ class AccessibilitySemanticsTest {
     fun theQuietVibrationHintIsTheThirdLiveRegionAndOnlyWhenItShows() {
         // No vibration at all after six seconds: the amber hint appears, and it is a live region too.
         rule.setContent {
-            KaanTheme { Column { Recording(CheckPhase.Recording(25_000L, 30_000L, vibration = 0f, sound = 0f), Language.EN) } }
+            KaanTheme { CheckingFrame("Test pump", Language.EN, quietRecording(), onCancel = {}) }
         }
         rule.onNodeWithText("Very little vibration so far", substring = true).assert(isPolite)
         rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).assertCountEquals(3)
@@ -136,7 +146,7 @@ class AccessibilitySemanticsTest {
     @Test
     fun theRecordingScreenSpeaksItsProgressInHindiWhenTheAppIsInHindi() {
         rule.setContent {
-            KaanTheme { Column { Recording(CheckPhase.Recording(25_000L, 30_000L, vibration = 0.9f, sound = 0.5f), Language.HI) } }
+            KaanTheme { CheckingFrame("Test pump", Language.HI, CheckPhase.Recording(25_000L, 30_000L, vibration = 0.9f, sound = 0.5f), onCancel = {}) }
         }
         rule.onNodeWithContentDescription("आख़िरी 5 सेकंड").assert(isPolite)
         rule.onNodeWithContentDescription("रिकॉर्डिंग: 30 में से 25 सेकंड").assert(isNotLive)
@@ -258,5 +268,62 @@ class AccessibilitySemanticsTest {
         rule.onNodeWithText("Check again").assertIsDisplayed()
         // At large text the pinned bar is capped and scrolls on its own, so the answer above it keeps room.
         rule.onNodeWithText("Body").assertIsDisplayed()
+    }
+
+    @Test
+    fun atLargeTextTheQuietHintStaysInViewBesideCancel() {
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                KaanTheme { CheckingFrame("Test pump", Language.EN, quietRecording(), onCancel = {}) }
+            }
+        }
+        // A phone pressed on a machine cannot be scrolled. At double text size the body does not fit, so the hint sits in
+        // the pinned bar next to Cancel instead of below the fold; it is still a live region there.
+        rule.onNodeWithText("Very little vibration so far", substring = true).assertIsDisplayed().assert(isPolite)
+        rule.onNodeWithText("Cancel").assertIsDisplayed()
+        // In the pinned bar, under Cancel: the bar keeps its first child (Cancel) in view when it has to scroll.
+        val hintTop = rule.onNodeWithText("Very little vibration so far", substring = true).getUnclippedBoundsInRoot().top
+        val cancelBottom = rule.onNodeWithText("Cancel").getUnclippedBoundsInRoot().bottom
+        assertTrue("the hint sits below Cancel in the bar ($hintTop vs $cancelBottom)", hintTop >= cancelBottom)
+    }
+
+    @Test
+    fun atNormalTextTheQuietHintStaysInTheBodyAboveTheBar() {
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+                KaanTheme { CheckingFrame("Test pump", Language.EN, quietRecording(), onCancel = {}) }
+            }
+        }
+        rule.onNodeWithText("Very little vibration so far", substring = true).assertIsDisplayed().assert(isPolite)
+        val hintBottom = rule.onNodeWithText("Very little vibration so far", substring = true).getUnclippedBoundsInRoot().bottom
+        val cancelTop = rule.onNodeWithText("Cancel").getUnclippedBoundsInRoot().top
+        assertTrue("at normal text nothing moved: the hint is above the bar ($hintBottom vs $cancelTop)", hintBottom <= cancelTop)
+    }
+
+    @Test
+    fun aTipIsOneScreenReaderStopWithoutTheDrawnBullet() {
+        rule.setContent { KaanTheme { Column { Tip("Press the phone flat on the body.") } } }
+        rule.onNodeWithText("Press the phone flat on the body.").assertExists()
+        rule.onNodeWithText("•").assertDoesNotExist()
+    }
+
+    @Test
+    fun aTappableCardIsAButtonForAScreenReader() {
+        rule.setContent { KaanTheme { KCard(onClick = {}) { Text("Pump A") } } }
+        rule.onNodeWithText("Pump A").assertHasClickAction().assert(hasRole(Role.Button))
+    }
+
+    @Test
+    fun aMachineWhoseNormalWasLearnedAgainIsNotFlaggedOrRankedForItsOldResult() {
+        val example = SampleMachine.create(1_800_000_000_000L)
+        val oldAnswer = example.checks.first().copy(atEpochMs = 100L, status = CheckStatus.CHANGED)
+        val relearned = example.copy(id = "relearned", name = "relearned", isSample = false, checks = listOf(oldAnswer), baselineSinceEpochMs = 500L)
+        val stillFlagged = relearned.copy(id = "flagged", name = "flagged", baselineSinceEpochMs = 0L)
+        assertNull("the old result is history, not the answer", worstFlaggedStatus(listOf(relearned)))
+        assertEquals(CheckStatus.CHANGED, worstFlaggedStatus(listOf(stillFlagged)))
+        // A machine that really is flagged comes before one that is waiting for its first check.
+        assertEquals("flagged", sortMachinesForHome(listOf(relearned, stillFlagged)).first().id)
     }
 }

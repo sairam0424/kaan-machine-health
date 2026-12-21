@@ -191,9 +191,9 @@ fun MachineScreen(c: AppController, machineId: String) {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.gap)) { LatestResult(machine, lang) }
         }
 
-        if (machine.checks.size >= 2) {
+        if (machine.currentChecks.size >= 2) {
             SectionTitle(Ui.t(lang, "Trend", "रुझान"))
-            KCard { TrendChart(machine.checks, lang) }
+            KCard { TrendChart(machine.currentChecks, lang) }
         }
         if (machine.checks.isNotEmpty()) History(machine, lang)
     }
@@ -221,7 +221,8 @@ private fun machineMenu(c: AppController, machine: Machine, lang: Language, onRe
     if (!machine.isSample && machine.baselineChecks > 0) {
         add(MenuAction(Ui.t(lang, "Learn normal again", "सामान्य स्थिति फिर से सिखाएँ"), onClick = onRelearn))
     }
-    if (!machine.isSample && machine.checks.isNotEmpty()) {
+    // Only a check scored against the current normal can be shared: after "Learn normal again" the old ones are history.
+    if (!machine.isSample && machine.currentCheck != null) {
         add(MenuAction(Ui.t(lang, "Share check record", "जाँच का रिकॉर्ड साझा करें")) { c.shareReport(machine.id) })
     }
     add(MenuAction(Ui.t(lang, "About and limits", "जानकारी और सीमाएँ")) { c.open(Screen.About) })
@@ -413,10 +414,11 @@ private fun LearningCard(machine: Machine, lang: Language) {
     }
 }
 
+/** One tip: read as one item by a screen reader, with the drawn bullet left out (it would be spoken as "bullet"). Internal for the tests. */
 @Composable
-private fun Tip(text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-        Text("•", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+internal fun Tip(text: String) {
+    Row(Modifier.mergedRow(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+        Text("•", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clearAndSetSemantics {})
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
@@ -424,7 +426,7 @@ private fun Tip(text: String) {
 /** After the baseline: the last answer first and large, then what changed. */
 @Composable
 private fun LatestResult(machine: Machine, lang: Language) {
-    val last: CheckRecord? = machine.checks.lastOrNull()
+    val last: CheckRecord? = machine.currentCheck
     if (last == null) {
         KCard {
             Text(
