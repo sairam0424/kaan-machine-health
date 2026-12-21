@@ -368,8 +368,8 @@ private fun RecordingDial(phase: CheckPhase.Recording, seconds: Int, totalSecond
 
 private const val DIAL_HEIGHT_FRACTION = 0.17f
 private val COMPACT_DIAL = 120.dp
-private val MIN_DIAL = 136.dp
-private val MAX_DIAL = 152.dp
+private val MIN_DIAL = 128.dp
+private val MAX_DIAL = 144.dp
 
 /**
  * What the phone feels, drawn as it arrives: one reading a second, newest on the right, over a dotted base. It is only a
@@ -402,7 +402,7 @@ private fun LiveLine(level: Float, seconds: Int) {
 }
 
 private const val LIVE_LINE_POINTS = 30
-private val LIVE_LINE_HEIGHT = 36.dp
+private val LIVE_LINE_HEIGHT = 30.dp
 
 /**
  * Progress for a screen reader only ("10 seconds done, 20 to go", then "Last 5 seconds"); the sentences live in

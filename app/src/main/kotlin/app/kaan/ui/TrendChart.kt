@@ -145,7 +145,7 @@ private class ChartScale(
  * How far each check was from this machine's own normal, over time. It is a distance from the
  * machine's normal, not a health or severity gauge, and the caption says so. Only the newest
  * [CHART_MAX_POINTS] checks are drawn, so every point can be its status shape (never only a colour);
- * the two dashed and solid lines are the "a little different" and "clearly different" levels, and
+ * the hatched zone is the machine's usual (up to the "a little different" level) and the dashed line is the "clearly different" level, and
  * tapping a point reads out that check in words. A point is a thin tap target, so two full-size buttons
  * under the chart step to the earlier or later check. For a screen reader the chart is one item that says
  * which way the checks are moving and offers the same two steps as actions, so no touch gesture is
@@ -218,11 +218,11 @@ private fun captionText(lang: Language, hasOlder: Boolean): String {
         "How far each check was from this machine's own normal, oldest to newest. Tap a point to read it. Hatched zone: usual for this machine. Dashed line: clearly different above it.",
         "हर जाँच इस मशीन की अपनी सामान्य स्थिति से कितनी दूर थी, पुरानी से नई। किसी बिंदु को छूकर पढ़ें। धारीदार हिस्सा: इस मशीन के लिए सामान्य। टूटी रेखा: उसके ऊपर साफ़ अलग।",
     )
-    // The chart draws the raw distance, but the word is held back until a repeat (see Confirmation), so a point can sit above the solid line and still be marked "a little different".
+    // The chart draws the raw distance, but the word is held back until a repeat (see Confirmation), so a point can sit above the dashed line and still be marked "a little different".
     val held = Ui.t(
         lang,
-        "A point above the solid line can still read 'A little different': Kaan says 'Clearly different' only when the check just before it also stood out.",
-        "ठोस रेखा के ऊपर का बिंदु भी 'थोड़ा अलग' पढ़ा जा सकता है: Kaan 'साफ़ अलग' तभी कहता है जब उससे ठीक पहले की जाँच भी अलग दिखी हो।",
+        "A point above the dashed line can still read 'A little different': Kaan says 'Clearly different' only when the check just before it also stood out.",
+        "टूटी रेखा के ऊपर का बिंदु भी 'थोड़ा अलग' पढ़ा जा सकता है: Kaan 'साफ़ अलग' तभी कहता है जब उससे ठीक पहले की जाँच भी अलग दिखी हो।",
     )
     if (!hasOlder) return "$base $held"
     val older = Ui.t(

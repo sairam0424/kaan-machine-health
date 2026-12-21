@@ -94,6 +94,7 @@ private const val BOTTOM_BAR_MAX_HEIGHT_FRACTION = 0.45f
 private const val TITLE_MAX_LINES = 2
 private const val TITLE_MAX_LINES_LARGE_TEXT = 3
 private val TOP_BAR_MIN_HEIGHT = 72.dp
+private val TOP_BAR_MIN_HEIGHT_PLAIN = 56.dp
 
 /** The hairline above the pinned bar, and the ring of the chosen language segment. */
 private val BAR_EDGE = 1.5.dp
@@ -253,8 +254,10 @@ private fun TitleRow(
     isLargeText: Boolean,
     isWordmark: Boolean,
 ) {
+    // A bar with nothing to press (the check screen) is shorter, so the screen under it has more room.
+    val hasControls = onBack != null || inlineToggle != null || menu.isNotEmpty()
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = TOP_BAR_MIN_HEIGHT).padding(start = 8.dp, end = Dimens.screenPadding),
+        modifier = Modifier.fillMaxWidth().heightIn(min = if (hasControls) TOP_BAR_MIN_HEIGHT else TOP_BAR_MIN_HEIGHT_PLAIN).padding(start = 8.dp, end = Dimens.screenPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {

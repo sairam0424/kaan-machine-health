@@ -44,6 +44,8 @@ private val SMALL_BELOW = 60.dp
 private const val SAMPLES_PER_BAND = 8
 private const val SEGMENT_GAP_SHARE = 0.04f
 private val BASE_PAD = 3.dp
+private val SIDE_PAD = 6.dp
+private val THUMB_SIDE_PAD = 2.dp
 private val TOP_PAD = 4.dp
 private val BAND_EDGE = 1.3.dp
 private val HATCH_STEP = 6.dp
@@ -64,7 +66,7 @@ private class SegmentGeometry(
     val excess: Path,
 )
 
-private class PrintGeometry(val segments: List<SegmentGeometry>, val baseY: Float, val width: Float, val small: Boolean)
+private class PrintGeometry(val segments: List<SegmentGeometry>, val baseY: Float, val startX: Float, val endX: Float, val small: Boolean)
 
 /** A cubic that passes through every point of [a] (Catmull-Rom), so a coarse set of bands reads as one smooth ridge. */
 private fun spline(a: DoubleArray, t: Double): Double {
@@ -84,16 +86,18 @@ private fun geometryOf(shape: VoiceShape, width: Float, height: Float, density: 
     val usableHeight = height - (BASE_PAD.value + TOP_PAD.value) * density
     val amp = usableHeight / max(shape.peakLevel, MIN_PEAK).toFloat()
     val total = shape.segments.sumOf { it.size }
+    // A little air at each side, so the first and last point never touch the frame the picture sits in.
+    val side = (if (small) THUMB_SIDE_PAD else SIDE_PAD).value * density
     val gapPx = width * SEGMENT_GAP_SHARE
-    val usable = width - gapPx * (shape.segments.size - 1)
-    var left = 0f
+    val usable = width - 2f * side - gapPx * (shape.segments.size - 1)
+    var left = side
     val segments = shape.segments.map { seg ->
         val segWidth = usable * seg.size / total
         val g = segmentGeometry(shape, seg, left, segWidth, baseY, amp)
         left += segWidth + gapPx
         g
     }
-    return PrintGeometry(segments, baseY, width, small)
+    return PrintGeometry(segments, baseY, side, width - side, small)
 }
 
 private fun segmentGeometry(shape: VoiceShape, seg: VoiceSegment, left: Float, width: Float, baseY: Float, amp: Float): SegmentGeometry {
@@ -246,7 +250,7 @@ private fun DrawScope.drawTrimmed(path: Path, progress: Float, color: Color, wid
 private fun DrawScope.drawLostLine(g: PrintGeometry, color: Color, density: Float) {
     val y = g.baseY - 2f * density
     drawLine(
-        color, Offset(0f, y), Offset(g.width, y),
+        color, Offset(g.startX, y), Offset(g.endX, y),
         strokeWidth = LOST_WIDTH.toPx(), cap = StrokeCap.Round,
         pathEffect = PathEffect.dashPathEffect(floatArrayOf(LOST_DASH.toPx(), LOST_GAP.toPx())),
     )

@@ -147,7 +147,7 @@ fun MachineListScreen(c: AppController) {
         isWordmark = true,
         menu = buildList {
             add(MenuAction(Ui.t(lang, "Appearance", "दिखावट")) { choosingLook = true })
-            // With machines on file the sample is a menu item; on first run it is a link in the page itself.
+            // With machines on file the sample is a menu item; on first run it is the link pinned under Add machine.
             if (machines.isNotEmpty() && machines.none { it.isSample }) {
                 add(MenuAction(Ui.t(lang, "See a sample machine", "सैंपल मशीन देखें"), onClick = c::openSample))
             }
@@ -156,7 +156,18 @@ fun MachineListScreen(c: AppController) {
         },
         // Pinned here, not at the end of the list: with no machine at hand it is the only way in, so it must
         // be visible at every screen height and text size. It is the only thing pinned: one button, one job.
-        bottomBar = { PrimaryButton(Ui.t(lang, "Add machine", "मशीन जोड़ें"), onClick = { adding = true }) },
+        bottomBar = {
+            PrimaryButton(Ui.t(lang, "Add machine", "मशीन जोड़ें"), onClick = { adding = true })
+            // On first run, with no machine at hand, the sample is the only other way in, so it stays pinned and in view at every
+            // screen height and text size. Once there are machines it moves into the menu and the bar is one button.
+            if (machines.isEmpty()) {
+                TextAction(
+                    Ui.t(lang, "See a sample machine", "सैंपल मशीन देखें"),
+                    onClick = c::openSample,
+                    modifier = Modifier.enterRise(LAST_FIRST_RUN_RISE_INDEX),
+                )
+            }
+        },
     ) {
         if (c.unreadableFiles.isNotEmpty()) {
             KCard(container = MaterialTheme.colorScheme.errorContainer) {
@@ -295,8 +306,6 @@ private fun EmptyHome(c: AppController, lang: Language) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.enterRise(LAST_FIRST_RUN_RISE_INDEX),
     )
-    // The sample is offered here, in the page, on first run; with machines on file it moves into the menu.
-    TextAction(Ui.t(lang, "See a sample machine", "सैंपल मशीन देखें"), onClick = c::openSample, modifier = Modifier.enterRise(LAST_FIRST_RUN_RISE_INDEX))
 }
 
 /** One how-it-works step, read by a screen reader as a single item (number, title and detail together). */
