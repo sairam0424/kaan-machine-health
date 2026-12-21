@@ -282,7 +282,7 @@ private fun RecordingRing(phase: CheckPhase.Recording, seconds: Int, totalSecond
  * [RecordingMilestone]. It is not drawn: the ring already shows the exact seconds, and a drawn line that changed
  * only every ten seconds was wrong by up to nine seconds in between ("30 seconds to go" with 22 left). The text
  * changes only a few times in the whole recording, so announcing it politely is safe; the ring changes every
- * second and is not announced.
+ * second and is not announced. Internal only so the instrumented tests can compose it on its own.
  */
 @Composable
 internal fun MilestoneAnnouncement(seconds: Int, totalSeconds: Int, lang: Language) {

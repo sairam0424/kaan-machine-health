@@ -62,7 +62,8 @@ android {
 dependencies {
     implementation(project(":domain"))
 
-    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
+    implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
@@ -71,8 +72,20 @@ dependencies {
 
     // Instrumented accessibility tests (src/androidTest). Test-only: none of these is in the release app, and
     // ui-test-manifest only adds the test host activity to the debug build.
-    // Keep this BOM version equal to the one on the implementation(platform(...)) line above.
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    androidTestImplementation(composeBom)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+// A connected test run installs the debug app and the test app on every device it can see and removes them afterwards,
+// which deletes the app's data there. Refuse to start unless one emulator is named, so a bare run can never reach a
+// real phone: ANDROID_SERIAL=emulator-5560 ./gradlew :app:connectedDebugAndroidTest
+tasks.matching { it.name.startsWith("connected") && it.name.endsWith("AndroidTest") }.configureEach {
+    doFirst {
+        val serial = System.getenv("ANDROID_SERIAL").orEmpty()
+        check(serial.startsWith("emulator-")) {
+            "Set ANDROID_SERIAL to one emulator (for example emulator-5560) before running the connected tests. " +
+                "Got '${serial}'. Running without it would install on every connected device, including a real phone."
+        }
+    }
 }

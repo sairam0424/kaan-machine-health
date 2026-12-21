@@ -114,12 +114,23 @@ class AccessibilitySemanticsTest {
         }
         rule.onNodeWithContentDescription("10 seconds done, 20 to go").assert(isPolite)
         elapsedMs = 25_000L
-        rule.onNodeWithContentDescription("Last 5 seconds").assert(isPolite)
+        // The progress line is a real 1 dp node, not a zero-size one a screen reader would skip.
+        rule.onNodeWithContentDescription("Last 5 seconds").assert(isPolite).assertWidthIsAtLeast(1.dp).assertHeightIsAtLeast(1.dp)
         // The ring is spoken as one item and says the real second, but it is not a live region.
         rule.onNodeWithContentDescription("Recording: 25 of 30 seconds").assertExists().assert(isNotLive)
-        // The only live regions on the whole screen: the phase headline and the progress line. A ring, a meter or a
-        // card that became live would be read out every second.
+        // While vibration is felt, the only live regions on the whole screen are the phase headline and the progress
+        // line. A ring, a meter or a card that became live would be read out every second.
         rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).assertCountEquals(2)
+    }
+
+    @Test
+    fun theQuietVibrationHintIsTheThirdLiveRegionAndOnlyWhenItShows() {
+        // No vibration at all after six seconds: the amber hint appears, and it is a live region too.
+        rule.setContent {
+            KaanTheme { Column { Recording(CheckPhase.Recording(25_000L, 30_000L, vibration = 0f, sound = 0f), Language.EN) } }
+        }
+        rule.onNodeWithText("Very little vibration so far", substring = true).assert(isPolite)
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).assertCountEquals(3)
     }
 
     @Test

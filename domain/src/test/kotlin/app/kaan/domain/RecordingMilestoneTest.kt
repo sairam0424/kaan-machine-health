@@ -95,7 +95,8 @@ class RecordingMilestoneTest {
     @Test
     fun noHindiLineUsesTheWordsTheHindiReviewRuledOut() {
         val text = (0..30).joinToString("\n") { hi(it) }
-        assertFalse(text.contains("सिग्नल"), "reads as mobile-network signal in an offline app")
+        // The same four words the repository's other Hindi wording tests rule out.
+        for (word in listOf("सिग्नल", "पंखुड", "ठीक", "स्वास्थ्य")) assertFalse(text.contains(word), "'$word' in: $text")
         assertTrue(text.contains("सेकंड"))
     }
 }
