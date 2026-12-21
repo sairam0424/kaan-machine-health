@@ -66,6 +66,10 @@ import app.kaan.ui.theme.forScript
 import app.kaan.ui.voice.LearningPrint
 import app.kaan.ui.voice.VoiceShapes
 
+/** The learning picture: shorter while its lines are only dashed, taller once real ones are drawn. */
+private val EMPTY_LEARNING_HEIGHT = 128.dp
+private val LEARNING_HEIGHT = 176.dp
+
 /** The history list is drawn in a plain column, so it shows only the newest rows. */
 private const val HISTORY_ROWS = 30
 
@@ -378,6 +382,9 @@ private fun LearningCard(machine: Machine, lang: Language) {
             machine = machine,
             done = machine.baselineChecks,
             total = total,
+            lang = lang,
+            // Nothing recorded yet: three dashed lines need less room than three finished ones.
+            height = if (machine.baselineChecks == 0) EMPTY_LEARNING_HEIGHT else LEARNING_HEIGHT,
             description = Ui.t(
                 lang,
                 "${machine.baselineChecks} of $total normal checks done",

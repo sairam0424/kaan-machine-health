@@ -221,9 +221,7 @@ private const val DIAL_INNER_MAJOR = 66f / 168f
 private const val DIAL_TICK = 4f
 private const val DIAL_TICK_NOW = 5.5f
 private const val DIAL_RESTING_ALPHA = 0.8f
-private const val DIAL_DIGIT_FRACTION = 60f / 168f
-private const val DIAL_CAPTION_FRACTION = 16f / 168f
-private const val DIAL_CAPTION_MIN_SP = 13f
+private const val DIAL_DIGIT_FRACTION = 66f / 168f
 
 /**
  * One tick per second, drawn round a clock face: a tick that has passed is solid ink, one still to come is a pale
@@ -248,7 +246,10 @@ fun TickDial(
     val on = colors.onSurface
     val resting = colors.outline.copy(alpha = DIAL_RESTING_ALPHA)
     val count = total.coerceAtLeast(1)
-    Box(modifier.size(size).spoken(description), contentAlignment = Alignment.Center) {
+    // The whole dial, caption included, is one spoken item. The caption sits under the ring, not inside it: inside, the ticks
+    // ran through its first and last letters, and it could not grow with the text size.
+    Column(modifier.spoken(description), horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(size)) {
             val centre = Offset(this.size.width / 2f, this.size.height / 2f)
             val side = this.size.minDimension
@@ -277,15 +278,10 @@ fun TickDial(
                     ),
                     color = on,
                 )
-                Text(
-                    caption,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = with(LocalDensity.current) { maxOf((size * DIAL_CAPTION_FRACTION).toSp().value, DIAL_CAPTION_MIN_SP).sp },
-                    ),
-                    color = colors.onSurfaceVariant,
-                )
             }
         }
+    }
+    Text(caption, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }
 }
 

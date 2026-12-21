@@ -230,7 +230,7 @@ private fun PrintKey(lang: Language, p: StatusPalette, status: CheckStatus) {
         if (status != CheckStatus.NORMAL) {
             KeyItem(Ui.t(lang, "where it differs", "जहाँ अलग है"), p.onContainer) {
                 Canvas(Modifier.size(LEGEND_SWATCH_WIDTH, 10.dp)) {
-                    drawRect(p.content.copy(alpha = 0.55f))
+                    drawRect(p.content.copy(alpha = 0.75f))
                 }
             }
         }

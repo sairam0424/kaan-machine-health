@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -254,7 +255,13 @@ private fun Summary(machines: List<Machine>, lang: Language) {
     val counts = SUMMARY_STATES.map { status ->
         status to real.count { it.baselineComplete && it.currentCheck?.status == status }
     }.filter { it.second > 0 }
-    Row(Modifier.mergedRow(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Wraps: at a large text size the counts drop to a second line instead of running off the edge.
+    FlowRow(
+        Modifier.mergedRow(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(HomeSummary.line(machines, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         // The sentence already says how many; the shapes and numbers are for a glance and are not read out a second time.
         counts.forEach { (status, count) ->

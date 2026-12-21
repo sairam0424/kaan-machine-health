@@ -355,7 +355,7 @@ private val INFO_GLYPH_SIZE = 26.dp
 @Composable
 private fun RecordingDial(phase: CheckPhase.Recording, seconds: Int, totalSeconds: Int, lang: Language, isCompact: Boolean) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        val dial = (LocalConfiguration.current.screenHeightDp * DIAL_HEIGHT_FRACTION).dp.coerceIn(if (isCompact) COMPACT_DIAL else MIN_DIAL, MAX_DIAL)
+        val dial = if (isCompact) COMPACT_DIAL else (LocalConfiguration.current.screenHeightDp * DIAL_HEIGHT_FRACTION).dp.coerceIn(MIN_DIAL, MAX_DIAL)
         TickDial(
             seconds = seconds,
             total = totalSeconds,
@@ -369,7 +369,7 @@ private fun RecordingDial(phase: CheckPhase.Recording, seconds: Int, totalSecond
 }
 
 private const val DIAL_HEIGHT_FRACTION = 0.17f
-private val COMPACT_DIAL = 108.dp
+private val COMPACT_DIAL = 92.dp
 private val MIN_DIAL = 128.dp
 private val MAX_DIAL = 144.dp
 
@@ -511,7 +511,12 @@ private fun Analysing(lang: Language) {
             modifier = Modifier.asAnnouncedHeading(),
         )
         // The headline names the state, so the endless spinner adds only noise for a screen reader.
-        CircularProgressIndicator(Modifier.size(SPINNER_SIZE).clearAndSetSemantics {}, strokeWidth = 8.dp)
+        CircularProgressIndicator(
+            Modifier.size(SPINNER_SIZE).clearAndSetSemantics {},
+            strokeWidth = 8.dp,
+            color = MaterialTheme.colorScheme.onSurface,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+        )
         Text(
             Ui.t(lang, "This takes a few seconds. Nothing leaves the phone.", "इसमें कुछ सेकंड लगते हैं। कुछ भी फ़ोन से बाहर नहीं जाता।"),
             style = MaterialTheme.typography.bodyMedium,
@@ -653,6 +658,7 @@ private fun BaselineSaved(result: ResultUi.BaselineSaved, lang: Language, machin
             machine = machine,
             done = result.have,
             total = result.need,
+            lang = lang,
             description = Ui.t(
                 lang,
                 "${result.have} of ${result.need} normal checks done",

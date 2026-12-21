@@ -100,6 +100,9 @@ private val TREND_STROKE = 2.4.dp
 private val HATCH_STEP = 6.dp
 private val HATCH_WIDTH = 1.5.dp
 private val LABEL_GAP = 6.dp
+private val TODAY_CLEARANCE = 22.dp
+private val PLATE_INSET_X = 3.dp
+private val PLATE_INSET_Y = 1.dp
 private val LEGEND_GLYPH = 18.dp
 private val RING_STROKE = 2.dp
 private val DASH_ON = 6.dp
@@ -297,7 +300,7 @@ private fun TrendCanvas(shown: List<CheckRecord>, total: Int, pick: Int, lang: L
         drawGuides(scale, colors, measurer, labelStyle, clearlyLabel, usualLabel)
         drawTrendLine(shown, scale, colors.line, reveal.line.value)
         drawPoints(shown, pick, scale, fills, marks, edges, colors.ring, reveal)
-        if (reveal.points.last().value >= 1f) drawTodayLabel(shown, scale, measurer, todayLabel, labelBold.copy(color = colors.labelStrong), colors.halo)
+        if (reveal.points.last().value >= 1f) drawTodayLabel(shown, pick, scale, measurer, todayLabel, labelBold.copy(color = colors.labelStrong), colors.halo)
     }
 }
 
@@ -396,23 +399,51 @@ private fun DrawScope.drawGuides(
  */
 private fun DrawScope.drawTodayLabel(
     shown: List<CheckRecord>,
+    pick: Int,
     scale: ChartScale,
     measurer: TextMeasurer,
     text: String,
     style: TextStyle,
     halo: Color,
 ) {
-    val last = Offset(scale.x(shown.lastIndex), scale.y(shown.last().score))
-    val previous = Offset(scale.x(shown.lastIndex - 1), scale.y(shown[shown.lastIndex - 1].score))
+    val points = shown.mapIndexed { i, r -> Offset(scale.x(i), scale.y(r.score)) }
+    val last = points.last()
+    val previous = points[points.lastIndex - 1]
     val label = measurer.measure(text, style, overflow = TextOverflow.Clip, maxLines = 1)
     val gap = LABEL_GAP.toPx()
+    val w = label.size.width.toFloat()
+    val h = label.size.height.toFloat()
+    // Clear of the ring drawn round the selected point (it reaches about 19 dp from the centre).
+    val clear = TODAY_CLEARANCE.toPx()
+    val side = glyphSide(scale)
+    val ringHalf = side * RING_SHARE + RING_STROKE.toPx() / 2f
     val above = previous.y >= last.y
-    val x = (last.x - label.size.width - gap).coerceAtLeast(scale.left)
-    val rawY = if (above) last.y - label.size.height - gap else last.y + gap
-    val y = rawY.coerceIn(0f, size.height - label.size.height)
-    drawRoundRect(halo, Offset(x - 3.dp.toPx(), y - 1.dp.toPx()), Size(label.size.width + 6.dp.toPx(), label.size.height + 2.dp.toPx()), CornerRadius(4.dp.toPx()))
-    drawText(label, topLeft = Offset(x, y))
+    val usual = Offset((last.x - w - clear).coerceAtLeast(scale.left), if (above) last.y - h - gap else last.y + gap)
+    val changedY = scale.y(CHANGED_LINE)
+    val candidates = listOf(
+        usual,
+        Offset(last.x - w / 2f, last.y + ringHalf + gap),
+        Offset(last.x - w / 2f, last.y - ringHalf - gap - h),
+        // Under the dashed line, when the newest check sits just above it.
+        Offset(last.x - w / 2f, changedY + CHANGED_STROKE.toPx() / 2f + gap),
+        Offset(size.width, last.y - ringHalf - gap - h),
+        Offset(size.width, last.y + ringHalf + gap),
+        Offset(last.x - ringHalf - gap - w, last.y - h / 2f),
+    )
+    val half = side / 2f
+    val ringCenter = points[pick]
+    val shapes = points.map { Rect(it.x - half, it.y - half, it.x + half, it.y + half) } +
+        Rect(ringCenter.x - ringHalf, ringCenter.y - ringHalf, ringCenter.x + ringHalf, ringCenter.y + ringHalf)
+    val guideHalf = max(BAND_EDGE.toPx(), CHANGED_STROKE.toPx()) / 2f
+    val guides = listOf(scale.y(WATCH_LINE), changedY).map { Rect(scale.left, it - guideHalf, scale.right, it + guideHalf) }
+    val inset = Offset(PLATE_INSET_X.toPx(), PLATE_INSET_Y.toPx())
+    val spot = pickTodayLabelSpot(candidates, Size(w, h), inset, Rect(scale.left, 0f, size.width, size.height), TodayLabelObstacles(shapes, points, guides))
+    drawRoundRect(halo, Offset(spot.x - inset.x, spot.y - inset.y), Size(w + 2f * inset.x, h + 2f * inset.y), CornerRadius(4.dp.toPx()))
+    drawText(label, topLeft = spot)
 }
+
+/** One status shape's side: at most [MAX_GLYPH_SIDE], and never wider than the spacing between checks allows. */
+private fun DrawScope.glyphSide(scale: ChartScale): Float = min(MAX_GLYPH_SIDE.toPx(), scale.step * GLYPH_SPACING_SHARE)
 
 /** The line, revealed from the left up to [reveal] (0 to 1). Fully revealed it is drawn with no clip, exactly as at rest. */
 private fun DrawScope.drawTrendLine(shown: List<CheckRecord>, scale: ChartScale, color: Color, reveal: Float) {
@@ -443,7 +474,7 @@ private fun DrawScope.drawPoints(
     ringColor: Color,
     reveal: ChartReveal,
 ) {
-    val side = min(MAX_GLYPH_SIDE.toPx(), scale.step * GLYPH_SPACING_SHARE)
+    val side = glyphSide(scale)
     shown.forEachIndexed { i, r ->
         val center = Offset(scale.x(i), scale.y(r.score))
         drawPoint(r.status, fills.getValue(r.status), marks.getValue(r.status), edges.getValue(r.status), center, side, reveal.points[i].value)

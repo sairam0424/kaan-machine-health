@@ -57,7 +57,7 @@ private val LOST_DASH = 3.dp
 private val LOST_GAP = 4.dp
 private const val SMALL_BAND_ALPHA = 0.4f
 private const val SMALL_EXCESS_ALPHA = 0.85f
-private const val LARGE_EXCESS_ALPHA = 0.55f
+private const val LARGE_EXCESS_ALPHA = 0.75f
 
 /** Stands in for a draw-in that is already finished. */
 private val FinishedDrawIn: State<Float> = object : State<Float> {

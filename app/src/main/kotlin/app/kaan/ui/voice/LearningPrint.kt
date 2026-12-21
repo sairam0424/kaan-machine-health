@@ -1,6 +1,9 @@
 package app.kaan.ui.voice
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
@@ -20,7 +23,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.kaan.domain.Language
 import app.kaan.domain.Machine
+import app.kaan.ui.Ui
+import app.kaan.ui.components.Text
 import app.kaan.ui.motion.Motion
 import app.kaan.ui.motion.rememberDrawIn
 import app.kaan.ui.spoken
@@ -50,7 +56,7 @@ private val GHOST_GAP = 5.dp
 private val BAND_EDGE = 1.3.dp
 private val HATCH_STEP = 6.dp
 private val HATCH_WIDTH = 1.5.dp
-private const val GHOST_ALPHA = 0.6f
+private const val GHOST_ALPHA = 0.85f
 private const val SAMPLES_PER_BAND = 4
 private const val SEGMENT_GAP_SHARE = 0.04f
 
@@ -76,6 +82,7 @@ fun LearningPrint(
     description: String,
     modifier: Modifier = Modifier,
     height: Dp = DEFAULT_HEIGHT,
+    lang: Language = Language.EN,
 ) {
     val ridges = rememberRidges(machine, done)
     val newest = rememberDrawIn(key = done, durationMs = Motion.DRAW_MS, easing = Motion.Effects)
@@ -85,9 +92,16 @@ fun LearningPrint(
     val hair = MaterialTheme.colorScheme.outlineVariant
     val edge = KaanTheme.colors.ink3
     val isReady = done >= total && ridges.isNotEmpty()
-    Canvas(modifier.fillMaxWidth().height(height).spoken(description)) {
-        val colors = LearningColors(ink, ghost, page, hair, edge)
-        drawLearning(ridges, done, total, isReady, newest.value, colors)
+    // One spoken item: the picture and its two captions. The captions say which side is which, as on the status card.
+    Column(modifier.fillMaxWidth().spoken(description), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(height)) {
+            val colors = LearningColors(ink, ghost, page, hair, edge)
+            drawLearning(ridges, done, total, isReady, newest.value, colors)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(Ui.t(lang, "Vibration", "कंपन"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(Ui.t(lang, "Sound", "आवाज़"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

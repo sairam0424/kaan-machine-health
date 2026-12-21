@@ -58,8 +58,10 @@ private fun scheme(set: PaletteSet, isDark: Boolean): ColorScheme {
         outlineVariant = n.hairline.c(),
         error = set.changed.mark.c(),
         onError = set.changed.glyphMark.c(),
-        errorContainer = set.changed.tint.c(),
-        onErrorContainer = set.changed.onTint.c(),
+        // A failure of the app (no microphone, a file that cannot be read, storage full) is not a verdict on a machine, so it must not
+        // wear the colour of "clearly different". It is a plain inset with ink text; its heading and place say what it is.
+        errorContainer = n.dim.c(),
+        onErrorContainer = n.ink.c(),
         surfaceBright = n.surface.c(),
         surfaceDim = n.paper.c(),
         scrim = Color.Black,
