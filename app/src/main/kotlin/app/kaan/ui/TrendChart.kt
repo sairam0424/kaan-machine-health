@@ -19,6 +19,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -75,15 +83,19 @@ private val STEP_BUTTON_GAP = 8.dp
 private const val GLYPH_SPACING_SHARE = 0.9f
 private const val RING_SHARE = 0.85f
 
-private val CHART_HEIGHT = 168.dp
+private val CHART_HEIGHT = 196.dp
 private val MAX_GLYPH_SIDE = 22.dp
 
 /** Space kept free inside the canvas around the plot, so the end points' shapes are drawn and tapped in full. */
 private val PLOT_INSET_X = 14.dp
 private val PLOT_INSET_Y = 12.dp
-private val WATCH_STROKE = 2.dp
-private val CHANGED_STROKE = 3.dp
-private val TREND_STROKE = 3.dp
+private val BAND_EDGE = 1.5.dp
+private val CHANGED_STROKE = 2.dp
+private val TREND_STROKE = 2.4.dp
+private val HATCH_STEP = 6.dp
+private val HATCH_WIDTH = 1.5.dp
+private val LABEL_GAP = 6.dp
+private val LEGEND_GLYPH = 18.dp
 private val RING_STROKE = 2.dp
 private val DASH_ON = 6.dp
 private val DASH_OFF = 4.dp
@@ -98,7 +110,7 @@ private const val RING_START_SCALE = 0.7f
 private enum class Trend { FURTHER, CLOSER, BACK_NEAR_NORMAL, STEADY }
 
 /** The colours the chart draws with, read once from the theme. */
-private class ChartColors(val line: Color, val ring: Color, val watch: Color, val changed: Color, val band: Color)
+private class ChartColors(val line: Color, val ring: Color, val changed: Color, val hatch: Color, val edge: Color, val label: Color, val labelStrong: Color)
 
 /**
  * How far the chart has drawn in, each value 0 to 1. They are read only while drawing, so a frame of the
@@ -166,13 +178,33 @@ fun TrendChart(records: List<CheckRecord>, lang: Language, modifier: Modifier = 
             spokenReading = spokenReading,
             onPick = { selected = it },
         )
+        StatusLegend(lang)
         SelectedReading(chosen.status, "$statusWord · $ago")
         StepButtons(pick = pick, last = shown.lastIndex, lang = lang, onPick = { selected = it })
+        // The direction in words comes first: the chart is a picture of this sentence, not the other way round.
+        trendSentence(shown, lang)?.let { Text("$it.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
         Text(
             captionText(lang, hasOlder = records.size > shown.size),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/** A key to the three shapes the points use, drawn with the same shapes and the words the rest of the app uses. */
+@Composable
+private fun StatusLegend(lang: Language) {
+    Row(
+        Modifier.clearAndSetSemantics {},
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf(CheckStatus.NORMAL, CheckStatus.WATCH, CheckStatus.CHANGED).forEach { status ->
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                StatusGlyph(status, size = LEGEND_GLYPH)
+                Text(Explainer.shortStatusLabel(status, lang).lowercase(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
     }
 }
 
@@ -183,8 +215,8 @@ fun TrendChart(records: List<CheckRecord>, lang: Language, modifier: Modifier = 
 private fun captionText(lang: Language, hasOlder: Boolean): String {
     val base = Ui.t(
         lang,
-        "How far each check was from this machine's own normal, oldest to newest. Tap a point to read it. Shaded zone: this machine's normal. Dashed line: a little different. Solid line: clearly different.",
-        "हर जाँच इस मशीन की अपनी सामान्य स्थिति से कितनी दूर थी, पुरानी से नई। किसी बिंदु को छूकर पढ़ें। भरी हुई पट्टी: इस मशीन की सामान्य स्थिति। धारीदार रेखा: थोड़ा अलग। ठोस रेखा: साफ़ अलग।",
+        "How far each check was from this machine's own normal, oldest to newest. Tap a point to read it. Hatched zone: usual for this machine. Dashed line: clearly different above it.",
+        "हर जाँच इस मशीन की अपनी सामान्य स्थिति से कितनी दूर थी, पुरानी से नई। किसी बिंदु को छूकर पढ़ें। धारीदार हिस्सा: इस मशीन के लिए सामान्य। टूटी रेखा: उसके ऊपर साफ़ अलग।",
     )
     // The chart draws the raw distance, but the word is held back until a repeat (see Confirmation), so a point can sit above the solid line and still be marked "a little different".
     val held = Ui.t(
@@ -206,13 +238,22 @@ private fun TrendCanvas(shown: List<CheckRecord>, total: Int, pick: Int, lang: L
     val palettes = CheckStatus.entries.associateWith { statusPalette(it) }
     val fills = palettes.mapValues { it.value.content }
     val marks = palettes.mapValues { it.value.mark }
+    val edges = palettes.mapValues { it.value.edge }
     val colors = ChartColors(
-        line = MaterialTheme.colorScheme.outline,
+        line = MaterialTheme.colorScheme.onSurface,
         ring = MaterialTheme.colorScheme.onSurface,
-        watch = KaanTheme.colors.watch.content,
-        changed = KaanTheme.colors.changed.content,
-        band = palettes.getValue(CheckStatus.NORMAL).container.copy(alpha = 0.6f),
+        changed = KaanTheme.colors.changed.line,
+        hatch = MaterialTheme.colorScheme.outlineVariant,
+        edge = KaanTheme.colors.ink3,
+        label = MaterialTheme.colorScheme.onSurfaceVariant,
+        labelStrong = MaterialTheme.colorScheme.onSurface,
     )
+    val measurer = rememberTextMeasurer()
+    val labelStyle = MaterialTheme.typography.labelSmall
+    val labelBold = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+    val clearlyLabel = Ui.t(lang, "Clearly different above this line", "इस रेखा के ऊपर साफ़ अलग")
+    val usualLabel = Ui.t(lang, "Usual for this machine", "इस मशीन के लिए सामान्य")
+    val todayLabel = Ui.t(lang, "Today", "आज")
     val yMax = max(MIN_Y_MAX, shown.maxOf { it.score }.coerceAtMost(CLIP_SCORE) * 1.1)
     val description = chartDescription(shown, total, lang)
     val previousLabel = earlierCheckLabel(lang)
@@ -244,9 +285,15 @@ private fun TrendCanvas(shown: List<CheckRecord>, total: Int, pick: Int, lang: L
     ) {
         val margin = Offset(PLOT_INSET_X.toPx(), PLOT_INSET_Y.toPx())
         val scale = ChartScale(size.width, size.height, margin, shown.size, yMax)
-        drawGuides(scale, colors)
+        drawGuides(scale, colors, measurer, labelStyle, clearlyLabel, usualLabel)
         drawTrendLine(shown, scale, colors.line, reveal.line.value)
-        drawPoints(shown, pick, scale, fills, marks, colors.ring, reveal)
+        drawPoints(shown, pick, scale, fills, marks, edges, colors.ring, reveal)
+        // "Today" sits left of the newest point, once it has come in, so it never covers the point itself.
+        if (reveal.points.last().value >= 1f) {
+            val last = Offset(scale.x(shown.lastIndex), scale.y(shown.last().score))
+            val label = measurer.measure(todayLabel, labelBold.copy(color = colors.labelStrong))
+            drawText(label, topLeft = Offset(last.x - label.size.width - LABEL_GAP.toPx() * 2.5f, last.y - label.size.height / 2f))
+        }
     }
 }
 
@@ -302,15 +349,38 @@ private fun moveSelection(current: Int, delta: Int, last: Int, onPick: (Int) -> 
     return true
 }
 
-/** The normal zone behind the data, and the two levels drawn as lines that differ by pattern as well as by colour. */
-private fun DrawScope.drawGuides(scale: ChartScale, colors: ChartColors) {
+/**
+ * The usual zone behind the data, hatched with an ink edge on top and named; above it the one line that matters,
+ * dashed and named, "clearly different above this line". The zone and the line differ by pattern as well as by colour.
+ */
+private fun DrawScope.drawGuides(
+    scale: ChartScale,
+    colors: ChartColors,
+    measurer: TextMeasurer,
+    style: TextStyle,
+    clearlyLabel: String,
+    usualLabel: String,
+) {
     val watchY = scale.y(WATCH_LINE)
     val floorY = scale.y(0.0)
-    drawRect(colors.band, topLeft = Offset(scale.left, watchY), size = Size(scale.right - scale.left, floorY - watchY))
-    val dashes = PathEffect.dashPathEffect(floatArrayOf(DASH_ON.toPx(), DASH_OFF.toPx()))
-    drawLine(colors.watch, Offset(scale.left, watchY), Offset(scale.right, watchY), strokeWidth = WATCH_STROKE.toPx(), pathEffect = dashes)
+    val zone = Path().apply { addRect(Rect(scale.left, watchY, scale.right, floorY)) }
+    clipPath(zone) {
+        val step = HATCH_STEP.toPx()
+        val h = floorY - watchY
+        var x = scale.left - h
+        while (x < scale.right) {
+            drawLine(colors.hatch, Offset(x, floorY), Offset(x + h, watchY), strokeWidth = HATCH_WIDTH.toPx())
+            x += step
+        }
+    }
+    drawLine(colors.edge, Offset(scale.left, watchY), Offset(scale.right, watchY), strokeWidth = BAND_EDGE.toPx())
     val changedY = scale.y(CHANGED_LINE)
-    drawLine(colors.changed, Offset(scale.left, changedY), Offset(scale.right, changedY), strokeWidth = CHANGED_STROKE.toPx())
+    val dashes = PathEffect.dashPathEffect(floatArrayOf(DASH_ON.toPx(), DASH_OFF.toPx()))
+    drawLine(colors.changed, Offset(scale.left, changedY), Offset(scale.right, changedY), strokeWidth = CHANGED_STROKE.toPx(), pathEffect = dashes)
+    val lineLabel = measurer.measure(clearlyLabel, style.copy(color = colors.label))
+    drawText(lineLabel, topLeft = Offset(scale.left + 4.dp.toPx(), changedY - lineLabel.size.height - 2.dp.toPx()))
+    val zoneLabel = measurer.measure(usualLabel, style.copy(color = colors.label))
+    drawText(zoneLabel, topLeft = Offset(scale.left, floorY + 4.dp.toPx()))
 }
 
 /** The line, revealed from the left up to [reveal] (0 to 1). Fully revealed it is drawn with no clip, exactly as at rest. */
@@ -338,13 +408,14 @@ private fun DrawScope.drawPoints(
     scale: ChartScale,
     fills: Map<CheckStatus, Color>,
     marks: Map<CheckStatus, Color>,
+    edges: Map<CheckStatus, Color>,
     ringColor: Color,
     reveal: ChartReveal,
 ) {
     val side = min(MAX_GLYPH_SIDE.toPx(), scale.step * GLYPH_SPACING_SHARE)
     shown.forEachIndexed { i, r ->
         val center = Offset(scale.x(i), scale.y(r.score))
-        drawPoint(r.status, fills.getValue(r.status), marks.getValue(r.status), center, side, reveal.points[i].value)
+        drawPoint(r.status, fills.getValue(r.status), marks.getValue(r.status), edges.getValue(r.status), center, side, reveal.points[i].value)
     }
     // The ring belongs to its check: it never shows before that check has started to pop in.
     val ringReveal = reveal.ring.value * reveal.points[pick].value
@@ -360,11 +431,11 @@ private fun DrawScope.drawPoints(
 }
 
 /** One status shape popping in: [pop] 0 draws nothing, 1 is the full shape. It grows from the centre and fades up as it goes. */
-private fun DrawScope.drawPoint(status: CheckStatus, fill: Color, mark: Color, center: Offset, side: Float, pop: Float) {
+private fun DrawScope.drawPoint(status: CheckStatus, fill: Color, mark: Color, edge: Color, center: Offset, side: Float, pop: Float) {
     if (pop <= 0f) return
     val popSide = side * grownScale(POP_START_SCALE, pop)
     val origin = Offset(center.x - popSide / 2f, center.y - popSide / 2f)
-    drawStatus(status, fill.copy(alpha = fill.alpha * pop), mark.copy(alpha = mark.alpha * pop), origin = origin, side = popSide)
+    drawStatus(status, fill.copy(alpha = fill.alpha * pop), mark.copy(alpha = mark.alpha * pop), origin = origin, side = popSide, edge = edge.copy(alpha = edge.alpha * pop))
 }
 
 /** From [start] at progress 0 to exactly 1 at progress 1, so a finished chart is drawn at its true size. */

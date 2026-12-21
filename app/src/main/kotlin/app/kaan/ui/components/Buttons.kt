@@ -13,14 +13,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextDecoration
 import app.kaan.ui.motion.pressScale
 import app.kaan.ui.theme.Dimens
 
 /*
  * Each button owns one interaction source and hands it to both the Material button and pressScale, so the press
- * the finger makes is the press that scales the button. Sizes, shapes and colours are the Material defaults the
- * app already used.
+ * the finger makes is the press that scales the button. The colours come from the theme: the primary button is ink
+ * on paper (never a brand colour, so nothing competes with the status colours), the secondary one is an ink outline,
+ * and the quiet one is underlined ink so it still reads as an action in grey and in sunlight.
  */
 
 /** The one action a screen wants: full width, 64 dp tall, readable at arm's length with a gloved thumb. */
@@ -44,7 +45,7 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
         enabled = enabled,
         modifier = modifier.fillMaxWidth().heightIn(min = Dimens.touch).pressScale(interactionSource),
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+        border = BorderStroke(Dimens.flaggedEdge, MaterialTheme.colorScheme.primary),
         interactionSource = interactionSource,
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
@@ -62,5 +63,5 @@ fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
             ButtonDefaults.textButtonColors()
         },
         interactionSource = interactionSource,
-    ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+    ) { Text(text, style = MaterialTheme.typography.labelLarge, textDecoration = TextDecoration.Underline) }
 }

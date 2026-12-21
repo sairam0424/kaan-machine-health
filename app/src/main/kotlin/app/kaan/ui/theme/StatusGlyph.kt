@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -24,11 +25,26 @@ import app.kaan.ui.motion.rememberDrawIn
 /** The stroke of the inner mark, as a fraction of the glyph side. */
 private const val MARK_STROKE_FRACTION = 0.1f
 
-/** The same-colour edge that rounds the corners of the triangle and the diamond, as a fraction of the side. */
-private const val SHAPE_EDGE_FRACTION = 0.08f
+/** The exclamation stem is a little thinner than the tick, so it fits inside the triangle and the diamond. */
+private const val EXCLAMATION_STROKE_FRACTION = 0.085f
 
-/** The exclamation dot is a little wider than the stem, as a factor of the mark stroke. */
-private const val DOT_RADIUS_FACTOR = 0.62f
+/** The same-colour edge that rounds the corners of the diamond, as a fraction of the side. */
+private const val SHAPE_EDGE_FRACTION = 0.06f
+
+/** The dark outline round the amber triangle, as a fraction of the side: it keeps the shape on a pale card. */
+private const val WATCH_EDGE_FRACTION = 0.0625f
+
+/** The circle of "normal" leaves a little air round it so it weighs the same as the triangle and the diamond. */
+private const val NORMAL_RADIUS_FRACTION = 0.4375f
+
+/** The ring and the dash of "no signal": the ring is broken into [LOST_RING_DASHES] long dashes. */
+private const val LOST_RADIUS_FRACTION = 0.396f
+private const val LOST_STROKE_FRACTION = 0.094f
+private const val LOST_RING_DASHES = 8
+private const val LOST_DASH_SHARE = 0.7f
+
+/** The exclamation dot is a little wider than the stem: its radius is this share of the stem's width (so its diameter is 1.3 stems). */
+private const val DOT_RADIUS_FACTOR = 0.65f
 
 /** On reveal the shape starts a little small and settles to full size; it never grows past 1, so there is no overshoot. */
 private const val REVEAL_START_SCALE = 0.88f
@@ -66,7 +82,7 @@ fun StatusGlyph(status: CheckStatus, modifier: Modifier = Modifier, size: Dp = 3
         RevealedStatusGlyph(status, modifier, size)
     } else {
         val p = statusPalette(status)
-        Canvas(modifier.size(size)) { drawStatus(status, p.content, p.mark) }
+        Canvas(modifier.size(size)) { drawStatus(status, p.content, p.mark, edge = p.edge) }
     }
 }
 
@@ -90,7 +106,7 @@ private fun RevealedStatusGlyph(status: CheckStatus, modifier: Modifier, size: D
                 scaleY = scale
             },
     ) {
-        drawStatus(status, p.content, p.mark, markProgress = markProgress.value)
+        drawStatus(status, p.content, p.mark, markProgress = markProgress.value, edge = p.edge)
     }
 }
 
@@ -107,12 +123,13 @@ fun DrawScope.drawStatus(
     origin: Offset = Offset.Zero,
     side: Float = size.minDimension,
     markProgress: Float = 1f,
+    edge: Color = Color.Transparent,
 ) {
     val box = GlyphBox(origin, side)
     val progress = markProgress.coerceIn(0f, 1f)
     when (status) {
         CheckStatus.NORMAL -> drawNormal(box, fill, mark, progress)
-        CheckStatus.WATCH -> drawWatch(box, fill, mark, progress)
+        CheckStatus.WATCH -> drawWatch(box, fill, mark, edge, progress)
         CheckStatus.CHANGED -> drawChanged(box, fill, mark, progress)
         CheckStatus.SIGNAL_LOST -> drawSignalLost(box, fill, progress)
     }
@@ -130,7 +147,7 @@ private class GlyphBox(private val origin: Offset, val side: Float) {
 }
 
 private fun DrawScope.drawNormal(box: GlyphBox, fill: Color, mark: Color, progress: Float) {
-    drawCircle(fill, radius = box.side / 2f, center = box.point(0.5f, 0.5f))
+    drawCircle(fill, radius = box.side * NORMAL_RADIUS_FRACTION, center = box.point(0.5f, 0.5f))
     if (progress <= 0f) return
     val tick = Path().apply {
         moveTo(box.x(0.27f), box.y(0.52f))
@@ -141,35 +158,45 @@ private fun DrawScope.drawNormal(box: GlyphBox, fill: Color, mark: Color, progre
     drawPath(visible, mark, style = Stroke(width = box.stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
-private fun DrawScope.drawWatch(box: GlyphBox, fill: Color, mark: Color, progress: Float) {
+private fun DrawScope.drawWatch(box: GlyphBox, fill: Color, mark: Color, edge: Color, progress: Float) {
     val triangle = Path().apply {
-        moveTo(box.x(0.5f), box.y(0.1f))
-        lineTo(box.x(0.93f), box.y(0.86f))
-        lineTo(box.x(0.07f), box.y(0.86f))
+        moveTo(box.x(0.5f), box.y(0.1146f))
+        lineTo(box.x(0.9167f), box.y(0.8438f))
+        lineTo(box.x(0.0833f), box.y(0.8438f))
         close()
     }
-    drawSoftShape(triangle, fill, box)
-    drawExclamation(box, mark, top = 0.4f, bottom = 0.6f, dot = 0.74f, progress = progress)
+    drawPath(triangle, fill, style = Fill)
+    // The outline is what keeps the amber triangle a shape on a pale card; with no edge colour it rounds the corners instead.
+    val outline = if (edge == Color.Transparent) fill else edge
+    drawPath(triangle, outline, style = Stroke(width = box.side * WATCH_EDGE_FRACTION, join = StrokeJoin.Round))
+    drawExclamation(box, mark, top = 0.385f, bottom = 0.573f, dot = 0.719f, progress = progress)
 }
 
 private fun DrawScope.drawChanged(box: GlyphBox, fill: Color, mark: Color, progress: Float) {
     val diamond = Path().apply {
-        moveTo(box.x(0.5f), box.y(0.04f))
-        lineTo(box.x(0.96f), box.y(0.5f))
-        lineTo(box.x(0.5f), box.y(0.96f))
-        lineTo(box.x(0.04f), box.y(0.5f))
+        moveTo(box.x(0.5f), box.y(0.0521f))
+        lineTo(box.x(0.9479f), box.y(0.5f))
+        lineTo(box.x(0.5f), box.y(0.9479f))
+        lineTo(box.x(0.0521f), box.y(0.5f))
         close()
     }
     drawSoftShape(diamond, fill, box)
-    drawExclamation(box, mark, top = 0.27f, bottom = 0.55f, dot = 0.72f, progress = progress)
+    drawExclamation(box, mark, top = 0.302f, bottom = 0.531f, dot = 0.708f, progress = progress)
 }
 
 private fun DrawScope.drawSignalLost(box: GlyphBox, fill: Color, progress: Float) {
-    drawCircle(fill, radius = box.side / 2f - box.stroke / 2f, center = box.point(0.5f, 0.5f), style = Stroke(width = box.stroke))
+    val width = box.side * LOST_STROKE_FRACTION
+    val radius = box.side * LOST_RADIUS_FRACTION
+    // A broken ring and a dash: an open, unfinished shape, so it is told apart from the closed circle of "normal".
+    val period = (2f * Math.PI.toFloat() * radius) / LOST_RING_DASHES
+    drawCircle(
+        fill, radius = radius, center = box.point(0.5f, 0.5f),
+        style = Stroke(width = width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(period * LOST_DASH_SHARE, period * (1f - LOST_DASH_SHARE)))),
+    )
     if (progress <= 0f) return
-    val dashStart = box.point(0.3f, 0.5f)
-    val dashEnd = lerp(dashStart, box.point(0.7f, 0.5f), progress)
-    drawLine(fill, dashStart, dashEnd, strokeWidth = box.stroke, cap = StrokeCap.Round)
+    val dashStart = box.point(0.3125f, 0.5f)
+    val dashEnd = lerp(dashStart, box.point(0.6875f, 0.5f), progress)
+    drawLine(fill, dashStart, dashEnd, strokeWidth = width, cap = StrokeCap.Round)
 }
 
 /** Fill plus a same-colour round stroke gives soft corners. */
@@ -180,15 +207,16 @@ private fun DrawScope.drawSoftShape(shape: Path, fill: Color, box: GlyphBox) {
 
 /** The stem draws top to bottom over the first part of [progress], then the dot grows in over the rest. */
 private fun DrawScope.drawExclamation(box: GlyphBox, mark: Color, top: Float, bottom: Float, dot: Float, progress: Float) {
+    val stemWidth = box.side * EXCLAMATION_STROKE_FRACTION
     val stemProgress = (progress / EXCLAMATION_STEM_SHARE).coerceAtMost(1f)
     val dotProgress = ((progress - EXCLAMATION_STEM_SHARE) / (1f - EXCLAMATION_STEM_SHARE)).coerceIn(0f, 1f)
     if (stemProgress > 0f) {
         val stemStart = box.point(0.5f, top)
         val stemEnd = lerp(stemStart, box.point(0.5f, bottom), stemProgress)
-        drawLine(mark, stemStart, stemEnd, strokeWidth = box.stroke, cap = StrokeCap.Round)
+        drawLine(mark, stemStart, stemEnd, strokeWidth = stemWidth, cap = StrokeCap.Round)
     }
     if (dotProgress > 0f) {
-        drawCircle(mark, radius = box.stroke * DOT_RADIUS_FACTOR * dotProgress, center = box.point(0.5f, dot))
+        drawCircle(mark, radius = stemWidth * DOT_RADIUS_FACTOR * dotProgress, center = box.point(0.5f, dot))
     }
 }
 

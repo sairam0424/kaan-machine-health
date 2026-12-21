@@ -42,6 +42,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Column
 import app.kaan.ui.levelBar
 import app.kaan.ui.motion.LocalReduceMotion
 import app.kaan.ui.motion.Motion
@@ -51,6 +53,9 @@ import app.kaan.ui.spoken
 import app.kaan.ui.theme.KaanTheme
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Width of the outline drawn around every empty track (ring, step dot, meter, change bar). The pale track
@@ -75,7 +80,11 @@ private const val METER_ATTACK_MS = 60
 private const val METER_RELEASE_MS = 260
 
 private val STEP_DOT_MIN_SIZE = 40.dp
-private val METER_HEIGHT = 14.dp
+private val METER_HEIGHT = 22.dp
+private const val METER_CELLS = 24
+private val METER_CELL_GAP = 2.dp
+private val METER_CELL_RADIUS = 3.dp
+private val METER_CELL_EDGE = 1.dp
 private val METER_TICK_OVERHANG = 5.dp
 private val METER_TICK_WIDTH = 2.dp
 private val METER_MIN_VISIBLE_FILL = 4.dp
@@ -206,6 +215,82 @@ private fun DrawScope.drawTrackEdges(color: Color, trackWidth: Float) {
     }
 }
 
+private const val DIAL_MAJOR_EVERY = 10
+private const val DIAL_LAST_MAJOR_FROM_END = 5
+private const val DIAL_OUTER = 80f / 168f
+private const val DIAL_INNER = 71f / 168f
+private const val DIAL_INNER_MAJOR = 66f / 168f
+private const val DIAL_TICK = 4f
+private const val DIAL_TICK_NOW = 5.5f
+private const val DIAL_RESTING_ALPHA = 0.8f
+private const val DIAL_DIGIT_FRACTION = 60f / 168f
+private const val DIAL_CAPTION_FRACTION = 16f / 168f
+private const val DIAL_CAPTION_MIN_SP = 13f
+
+/**
+ * One tick per second, drawn round a clock face: a tick that has passed is solid ink, one still to come is a pale
+ * outline, and the tick for the second now running is a little thicker. Every ten seconds and the fifth from the end
+ * are longer, so "10, 20, last five" can be read without counting. It is not a continuous ring on purpose: a closing
+ * ring is how Apple's Activity rings look, and a row of ticks says "seconds" more exactly.
+ *
+ * [description] makes the whole dial one spoken item (the numeral and caption inside are not read separately); it is
+ * deliberately not a live region, because the count changes every second. A tick never eases: it simply turns on, and
+ * that keeps running when animations are off.
+ */
+@Composable
+fun TickDial(
+    seconds: Int,
+    total: Int,
+    caption: String,
+    description: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 168.dp,
+) {
+    val colors = MaterialTheme.colorScheme
+    val on = colors.onSurface
+    val resting = colors.outline.copy(alpha = DIAL_RESTING_ALPHA)
+    val count = total.coerceAtLeast(1)
+    Box(modifier.size(size).spoken(description), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(size)) {
+            val centre = Offset(this.size.width / 2f, this.size.height / 2f)
+            val side = this.size.minDimension
+            for (i in 0 until count) {
+                val angle = (i.toFloat() / count) * 2f * Math.PI.toFloat() - Math.PI.toFloat() / 2f
+                val isMajor = i % DIAL_MAJOR_EVERY == 0 || i == count - DIAL_LAST_MAJOR_FROM_END
+                val inner = side * (if (isMajor) DIAL_INNER_MAJOR else DIAL_INNER)
+                val outer = side * DIAL_OUTER
+                val isNow = i == seconds - 1 && seconds < count
+                drawLine(
+                    color = if (i < seconds) on else resting,
+                    start = Offset(centre.x + inner * cos(angle), centre.y + inner * sin(angle)),
+                    end = Offset(centre.x + outer * cos(angle), centre.y + outer * sin(angle)),
+                    strokeWidth = (if (isNow) DIAL_TICK_NOW else DIAL_TICK).dp.toPx() * (side / 168.dp.toPx()),
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+        CappedFontScale {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    "$seconds",
+                    style = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = with(LocalDensity.current) { (size * DIAL_DIGIT_FRACTION).toSp() },
+                        lineHeight = with(LocalDensity.current) { (size * DIAL_DIGIT_FRACTION * 1.1f).toSp() },
+                    ),
+                    color = on,
+                )
+                Text(
+                    caption,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = with(LocalDensity.current) { maxOf((size * DIAL_CAPTION_FRACTION).toSp().value, DIAL_CAPTION_MIN_SP).sp },
+                    ),
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 /**
  * Numbered steps; done steps are filled, the rest are outlined. Used for "check 2 of 3" and the page dots.
  * The row is read as one item: [description] if given, otherwise "done / total".
@@ -319,17 +404,28 @@ private fun rememberMeterLevel(target: Float): State<Float> {
     return drawn.asState()
 }
 
-/** The track, the fill from the left and the track outline, vertically centred in the canvas. */
+/**
+ * The meter as [METER_CELLS] separate cells, vertically centred in the canvas. A lit cell is solid ink, an empty one is an
+ * outlined inset, so the level is a count of cells you can read in grey and in sunlight, not a colour. Any level above 0
+ * lights at least the first cell.
+ */
 private fun DrawScope.drawMeterBar(level: Float, fill: Color, track: Color, edge: Color) {
     val barHeight = METER_HEIGHT.toPx()
     val top = (size.height - barHeight) / 2f
-    val radius = CornerRadius(barHeight / 2f)
-    drawRoundRect(track, Offset(0f, top), Size(size.width, barHeight), radius)
-    if (level > 0f) {
-        val fillWidth = minOf(size.width, maxOf(size.width * level, METER_MIN_VISIBLE_FILL.toPx()))
-        drawRoundRect(fill, Offset(0f, top), Size(fillWidth, barHeight), radius)
+    val gap = METER_CELL_GAP.toPx()
+    val cellWidth = (size.width - gap * (METER_CELLS - 1)) / METER_CELLS
+    val radius = CornerRadius(METER_CELL_RADIUS.toPx())
+    val lit = if (level <= 0f) 0 else maxOf(1, (level * METER_CELLS).roundToInt())
+    val line = METER_CELL_EDGE.toPx()
+    for (i in 0 until METER_CELLS) {
+        val left = i * (cellWidth + gap)
+        if (i < lit) {
+            drawRoundRect(fill, Offset(left, top), Size(cellWidth, barHeight), radius)
+        } else {
+            drawRoundRect(track, Offset(left, top), Size(cellWidth, barHeight), radius)
+            drawRoundRect(edge, Offset(left + line / 2f, top + line / 2f), Size(cellWidth - line, barHeight - line), radius, style = Stroke(line))
+        }
     }
-    drawPillEdge(edge, top = top, width = size.width, height = barHeight)
 }
 
 /** A full-height vertical tick at [at] (0 to 1 of the width), kept fully inside the canvas. */

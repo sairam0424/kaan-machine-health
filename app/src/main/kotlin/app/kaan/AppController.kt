@@ -38,6 +38,7 @@ import app.kaan.domain.SampleMachine
 import app.kaan.domain.ScanLifecycle
 import app.kaan.domain.ScanPhase
 import app.kaan.ui.Ui
+import app.kaan.ui.theme.ThemeChoice
 import java.io.File
 import java.time.ZoneId
 import java.util.Locale
@@ -157,6 +158,9 @@ class AppController(private val context: Context) {
     var machines by mutableStateOf(emptyList<Machine>()); private set
     var unreadableFiles by mutableStateOf(emptyList<String>()); private set
     var language by mutableStateOf(readLanguage()); private set
+
+    /** Light, dark or the phone's setting. Light until the user chooses. */
+    var themeChoice by mutableStateOf(ThemeChoice.fromSaved(prefs.getString(KEY_THEME, null))); private set
     var screen by mutableStateOf<Screen>(Screen.MachineList); private set
     var lab by mutableStateOf<LabUi>(LabUi.Idle); private set
 
@@ -225,6 +229,11 @@ class AppController(private val context: Context) {
     fun chooseLanguage(target: Language) {
         if (language != target) language = target
         prefs.edit().putString(KEY_LANGUAGE, target.name).apply()
+    }
+
+    fun chooseTheme(choice: ThemeChoice) {
+        themeChoice = choice
+        prefs.edit().putString(KEY_THEME, choice.name).apply()
     }
 
     /**
@@ -599,6 +608,7 @@ class AppController(private val context: Context) {
 
         private const val TAG = "Kaan"
         private const val KEY_LANGUAGE = "language"
+        private const val KEY_THEME = "theme"
         private const val KEY_ONBOARDED = "onboarded"
         private const val HINDI_CODE = "hi"
 

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Light paper here too: the look is the owner's choice (light unless they chose Dark), not the phone's, so a phone in
+         dark mode must not flash a dark window before a light app appears. MainActivity sets the real window colour. -->
     <style name="Theme.Kaan" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#FF0E1514</item>
+        <item name="android:windowBackground">#FFF4F1EA</item>
     </style>
 </resources>

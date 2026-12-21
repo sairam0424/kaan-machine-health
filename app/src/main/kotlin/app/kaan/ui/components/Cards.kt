@@ -20,7 +20,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -39,10 +44,15 @@ import app.kaan.ui.asAnnouncedHeading
 import app.kaan.ui.asHeading
 import app.kaan.ui.mergedRow
 import app.kaan.ui.motion.pressScale
+import app.kaan.ui.theme.Dimens
+import app.kaan.ui.theme.KaanTheme
 import app.kaan.ui.theme.StatusGlyph
+import app.kaan.ui.theme.StatusPalette
+import app.kaan.ui.voice.VoicePrint
+import app.kaan.ui.voice.VoiceShape
 import app.kaan.ui.theme.statusPalette
 
-private val CARD_BORDER_WIDTH = 1.dp
+private val CARD_BORDER_WIDTH = Dimens.cardEdge
 
 /**
  * A plain card on the default surface uses the outline colour at this strength: 3.4:1 or better against
@@ -50,8 +60,11 @@ private val CARD_BORDER_WIDTH = 1.dp
  */
 private const val PLAIN_CARD_BORDER_ALPHA = 0.8f
 
-private val HERO_GLYPH_SIZE = 64.dp
-private val HERO_BORDER_WIDTH = 2.dp
+private val HERO_GLYPH_SIZE = 68.dp
+private val HERO_BORDER_WIDTH = Dimens.flaggedEdge
+private val HERO_PRINT_HEIGHT = 72.dp
+private val HERO_PRINT_EDGE = 1.5.dp
+private val LEGEND_SWATCH_WIDTH = 20.dp
 private val HERO_GAP = 16.dp
 
 /**
@@ -130,46 +143,94 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** The status as a small pill: shape, then a short word. */
-@Composable
-fun StatusPill(status: CheckStatus, lang: Language, modifier: Modifier = Modifier) {
-    val p = statusPalette(status)
-    Row(
-        modifier = modifier
-            .background(p.container, CircleShape)
-            .padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        StatusGlyph(status, size = 22.dp)
-        Text(Explainer.shortStatusLabel(status, lang), style = MaterialTheme.typography.labelMedium, color = p.onContainer)
-    }
-}
-
 /**
  * The answer, first and biggest: a shape, the status word as the largest type on the screen, then (for a
- * change) what it is different from, and when it was checked. The word is never repeated in a sentence.
+ * change) what it is different from, the machine's voice print with the latest check over its usual band, and when
+ * it was checked. The word is never repeated in a sentence.
  *
- * A 2 dp edge in the status colour keeps the card visible in sunlight even on a pale container. The edge was 3 dp
- * and is now 2 dp; that does not change the contrast reasoning: the colour is the same, so the ratio against the
- * container and the page is the same, and only the line is thinner.
+ * A 2 dp edge in the status colour keeps the card visible in sunlight even on a pale container. The edge uses the
+ * status's line colour, which for the amber is a darker amber so the edge itself passes 3:1 on the page.
  *
- * The glyph plays its one-time reveal here, the signature moment of the screen; nothing else on the card moves.
- * The reveal only draws, so the whole card stays one announced heading from the first frame: a screen reader says
- * the word, the sentence and the detail together, once.
+ * The glyph plays its one-time reveal here, the signature moment of the screen; nothing else on the card moves
+ * except the voice print's line drawing in beside it. The reveal only draws, so the whole card stays one announced
+ * heading from the first frame: a screen reader says the word, the sentence and the detail together, once. The voice
+ * print and its labels are drawing only: the evidence line says in words what they show.
  */
 @Composable
-fun StatusHero(status: CheckStatus, lang: Language, detail: String?, modifier: Modifier = Modifier, reveal: Boolean = true) {
+fun StatusHero(
+    status: CheckStatus,
+    lang: Language,
+    detail: String?,
+    modifier: Modifier = Modifier,
+    reveal: Boolean = true,
+    voice: VoiceShape? = null,
+) {
     val p = statusPalette(status)
     val isStacked = LocalDensity.current.fontScale >= HERO_STACK_FONT_SCALE
     KCard(
         modifier = modifier.mergedRow().asAnnouncedHeading(),
         container = p.container,
-        border = BorderStroke(HERO_BORDER_WIDTH, p.content),
+        border = BorderStroke(HERO_BORDER_WIDTH, p.line),
     ) {
         HeroWord(status, lang, p.onContainer, isStacked, reveal)
         Explainer.statusQualifier(status, lang)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = p.onContainer) }
-        if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = p.onContainer)
+        if (voice != null) HeroPrint(voice, status, lang, p)
+        if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = p.onContainer)
+    }
+}
+
+/** The voice print in a small card of its own, the two sensors named under it, and a key to the band and the line. */
+@Composable
+private fun HeroPrint(voice: VoiceShape, status: CheckStatus, lang: Language, p: StatusPalette) {
+    Column(Modifier.clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        VoicePrint(
+            voice, status,
+            Modifier
+                .fillMaxWidth()
+                .height(HERO_PRINT_HEIGHT)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(HERO_PRINT_EDGE, p.onContainer, MaterialTheme.shapes.small),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(Ui.t(lang, "Vibration", "कंपन"), style = MaterialTheme.typography.bodySmall, color = p.onContainer)
+            Text(Ui.t(lang, "Sound", "आवाज़"), style = MaterialTheme.typography.bodySmall, color = p.onContainer)
+        }
+        PrintKey(lang, p)
+    }
+}
+
+/** "usual" with its hatched swatch and "latest check" with its line, drawn in the same colours as the print. */
+@Composable
+private fun PrintKey(lang: Language, p: StatusPalette) {
+    val hatch = MaterialTheme.colorScheme.outlineVariant
+    val edge = KaanTheme.colors.ink3
+    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        KeyItem(Ui.t(lang, "usual", "सामान्य"), p.onContainer) {
+            Canvas(Modifier.size(LEGEND_SWATCH_WIDTH, 10.dp)) {
+                clipRect {
+                    var x = -size.height
+                    while (x < size.width) {
+                        drawLine(hatch, Offset(x, size.height), Offset(x + size.height, 0f), strokeWidth = 1.5.dp.toPx())
+                        x += 4.dp.toPx()
+                    }
+                }
+                drawRect(edge, style = Stroke(1.5.dp.toPx()))
+            }
+        }
+        KeyItem(Ui.t(lang, "latest check", "ताज़ा जाँच"), p.onContainer) {
+            Canvas(Modifier.size(LEGEND_SWATCH_WIDTH, 10.dp)) {
+                drawLine(p.line, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyItem(label: String, color: Color, swatch: @Composable () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        swatch()
+        Text(label, style = MaterialTheme.typography.bodySmall, color = color)
     }
 }
 

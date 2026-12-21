@@ -1,6 +1,7 @@
 package app.kaan.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,11 +40,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -67,6 +73,7 @@ import app.kaan.ui.motion.Motion
 import app.kaan.ui.motion.motionSpec
 import app.kaan.ui.paneTitled
 import app.kaan.ui.theme.Dimens
+import app.kaan.ui.theme.forScript
 import kotlin.math.abs
 
 /**
@@ -87,6 +94,31 @@ private const val BOTTOM_BAR_MAX_HEIGHT_FRACTION = 0.45f
 private const val TITLE_MAX_LINES = 2
 private const val TITLE_MAX_LINES_LARGE_TEXT = 3
 private val TOP_BAR_MIN_HEIGHT = 72.dp
+
+/** The hairline above the pinned bar, and the ring of the chosen language segment. */
+private val BAR_EDGE = 1.5.dp
+private val LANGUAGE_RING = 2.5.dp
+
+/** How tall the fade is where the scrolling body meets the pinned bar. */
+private val BODY_FADE_HEIGHT = 14.dp
+
+/** Fades the bottom [height] of this layer to transparent, so scrolled content melts into the bar instead of being cut. */
+private fun Modifier.fadeBottomEdge(height: androidx.compose.ui.unit.Dp): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val fade = height.toPx()
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Black, Color.Transparent),
+                startY = size.height - fade,
+                endY = size.height,
+            ),
+            topLeft = Offset(0f, size.height - fade),
+            size = androidx.compose.ui.geometry.Size(size.width, fade),
+            blendMode = BlendMode.DstIn,
+        )
+    }
 
 /** One entry of the overflow menu. */
 class MenuAction(val label: String, val destructive: Boolean = false, val onClick: () -> Unit)
@@ -115,6 +147,7 @@ fun ScreenFrame(
     menu: List<MenuAction> = emptyList(),
     bottomBar: (@Composable ColumnScope.() -> Unit)? = null,
     scrollKey: Any? = null,
+    isWordmark: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val bodyScroll = key(scrollKey) { rememberScrollState() }
@@ -131,13 +164,16 @@ fun ScreenFrame(
             onBack = onBack,
             backLabel = backLabel ?: Ui.t(lang, "Back", "वापस"),
             menu = menu,
+            isWordmark = isWordmark,
         )
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                // Under a pinned bar the list fades out over its last few dp instead of ending in a hard cut.
+                .then(if (bottomBar != null) Modifier.fadeBottomEdge(BODY_FADE_HEIGHT) else Modifier)
                 .verticalScroll(bodyScroll)
-                .padding(horizontal = Dimens.screenPadding, vertical = 8.dp),
+                .padding(start = Dimens.screenPadding, end = Dimens.screenPadding, top = 8.dp, bottom = if (bottomBar != null) BODY_FADE_HEIGHT + 8.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(Dimens.gap),
             content = content,
         )
@@ -156,13 +192,17 @@ private fun PinnedBottomBar(content: @Composable ColumnScope.() -> Unit) {
     val barScroll = rememberScrollState()
     val maxBarHeight = (LocalConfiguration.current.screenHeightDp * BOTTOM_BAR_MAX_HEIGHT_FRACTION).dp
     val sizeModifier = if (isLargeText) Modifier.heightIn(max = maxBarHeight).verticalScroll(barScroll) else Modifier
-    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface) {
-        Column(
-            modifier = sizeModifier.fillMaxWidth().padding(horizontal = Dimens.screenPadding, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            content = content,
-        )
-    }
+    // Flat: a hairline above it separates it from the page, with no shadow and no tint (nothing floats).
+    val hairline = MaterialTheme.colorScheme.outlineVariant
+    Column(
+        modifier = sizeModifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .drawBehind { drawLine(hairline, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = BAR_EDGE.toPx()) }
+            .padding(start = Dimens.screenPadding, end = Dimens.screenPadding, top = 12.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
 }
 
 /**
@@ -177,6 +217,7 @@ private fun TopBar(
     onBack: (() -> Unit)?,
     backLabel: String,
     menu: List<MenuAction>,
+    isWordmark: Boolean,
 ) {
     val isLargeText = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
     val isNarrow = LocalConfiguration.current.screenWidthDp < NARROW_SCREEN_WIDTH_DP
@@ -190,6 +231,7 @@ private fun TopBar(
             backLabel = backLabel,
             menu = menu,
             isLargeText = isLargeText,
+            isWordmark = isWordmark,
         )
         if (isToggleStacked && onToggleLanguage != null) {
             Row(
@@ -209,19 +251,21 @@ private fun TitleRow(
     backLabel: String,
     menu: List<MenuAction>,
     isLargeText: Boolean,
+    isWordmark: Boolean,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = TOP_BAR_MIN_HEIGHT).padding(start = 8.dp, end = Dimens.screenPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            IconTarget(onClick = onBack, description = backLabel) { BackArrow() }
+            IconTarget(onClick = onBack, description = backLabel, isOutlined = true) { BackArrow() }
         } else {
             Box(Modifier.width(12.dp))
         }
         Text(
             title,
-            style = MaterialTheme.typography.headlineSmall,
+            // The wordmark is the one 28 sp line; every other screen's title is a 20 sp name.
+            style = (if (isWordmark) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium).forScript(title),
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = if (isLargeText) TITLE_MAX_LINES_LARGE_TEXT else TITLE_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
@@ -234,10 +278,13 @@ private fun TitleRow(
 
 /** A round touch target of Dimens.touch for an icon drawn inside it; [description] is its one spoken name. */
 @Composable
-fun IconTarget(onClick: () -> Unit, description: String, content: @Composable () -> Unit) {
+fun IconTarget(onClick: () -> Unit, description: String, isOutlined: Boolean = false, content: @Composable () -> Unit) {
+    val edge = if (isOutlined) Modifier.border(Dimens.cardEdge, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.small) else Modifier
     Box(
         modifier = Modifier
             .size(Dimens.touch)
+            .then(edge)
+            .clip(MaterialTheme.shapes.small)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -282,14 +329,15 @@ fun LanguageToggle(lang: Language, onToggle: () -> Unit) {
         label = "languagePill",
     )
     var halves by remember { mutableStateOf(List(LANGUAGE_OPTIONS.size) { Rect.Zero }) }
-    val pillColor = MaterialTheme.colorScheme.primary
+    val pillFill = MaterialTheme.colorScheme.surfaceVariant
+    val pillRing = MaterialTheme.colorScheme.onSurface
     Row(
         modifier = Modifier
-            .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
+            .border(Dimens.cardEdge, MaterialTheme.colorScheme.outline, CircleShape)
             .padding(2.dp)
             .selectableGroup()
             .semantics { contentDescription = groupName }
-            .drawBehind { drawLanguagePill(halves, slide.value, pillColor) },
+            .drawBehind { drawLanguagePill(halves, slide.value, pillFill, pillRing) },
     ) {
         LANGUAGE_OPTIONS.forEachIndexed { index, option ->
             LanguageHalf(
@@ -307,21 +355,25 @@ fun LanguageToggle(lang: Language, onToggle: () -> Unit) {
 }
 
 /** Draws the pill between the two measured halves; [position] is 0f on the first half and 1f on the second. */
-private fun DrawScope.drawLanguagePill(halves: List<Rect>, position: Float, color: Color) {
+private fun DrawScope.drawLanguagePill(halves: List<Rect>, position: Float, fill: Color, ring: Color) {
     val from = position.toInt().coerceIn(0, halves.lastIndex)
     val to = (from + 1).coerceAtMost(halves.lastIndex)
     val pill = lerp(halves[from], halves[to], (position - from).coerceIn(0f, 1f))
     if (pill.isEmpty) return
-    drawRoundRect(color, topLeft = pill.topLeft, size = pill.size, cornerRadius = CornerRadius(pill.height / 2f))
+    val radius = CornerRadius(pill.height / 2f)
+    drawRoundRect(fill, topLeft = pill.topLeft, size = pill.size, cornerRadius = radius)
+    // The chosen half is an outlined segment, not a second black mass: it reads in grey and in sunlight.
+    val ringWidth = LANGUAGE_RING.toPx()
+    drawRoundRect(
+        ring,
+        topLeft = Offset(pill.left + ringWidth / 2f, pill.top + ringWidth / 2f),
+        size = androidx.compose.ui.geometry.Size(pill.width - ringWidth, pill.height - ringWidth),
+        cornerRadius = CornerRadius(pill.height / 2f - ringWidth / 2f),
+        style = Stroke(ringWidth),
+    )
 }
 
-/** How much of the pill is behind the half at [index]: 1f when it sits there, 0f one half away. */
-private fun pillCoverage(position: Float, index: Int): Float = 1f - abs(position - index).coerceAtMost(1f)
-
-/**
- * One half of the switch. Its label colour follows the pill (read while drawing), so the white-on-teal label of
- * the newly chosen half is never shown on the bare background while the pill is still on its way.
- */
+/** One half of the switch. Both labels are ink: the outlined segment, not the colour, says which is chosen. */
 @Composable
 private fun LanguageHalf(
     option: LanguageOption,
@@ -331,9 +383,6 @@ private fun LanguageHalf(
     onMeasured: (Rect) -> Unit,
     onSelect: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val restingText = colors.onSurface
-    val selectedText = colors.onPrimary
     Box(
         modifier = Modifier
             .onGloballyPositioned { onMeasured(it.boundsInParent()) }
@@ -345,11 +394,7 @@ private fun LanguageHalf(
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
-            text = option.label,
-            style = MaterialTheme.typography.labelLarge,
-            color = ColorProducer { lerpColor(restingText, selectedText, pillCoverage(slide.value, index)) },
-        )
+        Text(option.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -363,7 +408,15 @@ private fun OverflowMenu(items: List<MenuAction>, lang: Language) {
                 for (i in 0..2) drawCircle(dot, radius = 2.4.dp.toPx(), center = Offset(size.width / 2, size.height * (0.2f + 0.3f * i)))
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = MaterialTheme.shapes.medium,
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            shadowElevation = 4.dp,
+            border = BorderStroke(Dimens.cardEdge, MaterialTheme.colorScheme.outlineVariant),
+        ) {
             for (item in items) {
                 DropdownMenuItem(
                     modifier = Modifier.heightIn(min = Dimens.touch),

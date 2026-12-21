@@ -1,8 +1,10 @@
 package app.kaan
 
-import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,6 +18,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -28,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -56,6 +60,10 @@ private val SCREEN_SLIDE_DISTANCE = 24.dp
 /** Screens are laid out edge to edge, so nothing may clip the slide; the size never changes anyway. */
 private val SCREEN_SIZE_TRANSFORM = SizeTransform(clip = false)
 
+/** The scrim behind a three-button navigation bar, the same two values Android's own edge-to-edge default uses. */
+private val NAV_SCRIM_LIGHT = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
+private val NAV_SCRIM_DARK = Color.argb(0x80, 0x1B, 0x1B, 0x1B)
+
 /** The onboarding pages share one slot: finishing them is a plain crossfade into the app. */
 private val ONBOARDING_KEY = ScreenKey(kind = null, machineId = null)
 
@@ -68,23 +76,20 @@ class MainActivity : ComponentActivity() {
         // Draw behind the system bars on every Android version (Android 15 forces it), with bar icons that follow light and dark mode.
         enableEdgeToEdge()
         setContent {
-            KaanTheme {
+            val c = controller
+            // Light unless the user chose otherwise (Appearance in the menu); "Phone setting" follows the system.
+            val isDark = c.themeChoice.isDark(isSystemInDarkTheme())
+            SystemBarsFollow(isDark)
+            KaanTheme(darkTheme = isDark, language = c.language) {
                 ProvideMotion {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Box(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-                            KaanRoot(controller)
+                            KaanRoot(c)
                         }
                     }
                 }
             }
         }
-    }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        // This Activity handles dark-mode changes itself (it must not restart mid-recording), so the system-bar
-        // icon colours, chosen once in onCreate, have to be chosen again or they stay dark on a dark screen.
-        enableEdgeToEdge()
     }
 
     override fun onResume() {
@@ -96,6 +101,23 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // The accelerometer delivers nothing to a background app, so a running recording would be silent.
         controller.onActivityStopped()
+    }
+}
+
+/**
+ * Keeps the system-bar icons and the window behind the app in step with the look in use. This Activity handles
+ * dark-mode changes itself (it must not restart mid-recording), and the look can now differ from the phone's own
+ * setting, so the bar icons are chosen again whenever the look changes: dark icons on paper, light icons on ink.
+ */
+@Composable
+private fun SystemBarsFollow(isDark: Boolean) {
+    val activity = LocalContext.current as ComponentActivity
+    DisposableEffect(isDark) {
+        val statusBar = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT, detectDarkMode = { isDark })
+        val navigationBar = SystemBarStyle.auto(NAV_SCRIM_LIGHT, NAV_SCRIM_DARK, detectDarkMode = { isDark })
+        activity.enableEdgeToEdge(statusBarStyle = statusBar, navigationBarStyle = navigationBar)
+        activity.window.setBackgroundDrawable(ColorDrawable(KaanTheme.windowColor(isDark)))
+        onDispose {}
     }
 }
 

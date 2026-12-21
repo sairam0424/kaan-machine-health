@@ -70,6 +70,11 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.20.0")
 
+    // Plain JVM tests (src/test): the palette's contrast and colour-blind distances, the voice-print arithmetic and the theme choice.
+    // They need no device. Test-only: none of this is in the release app.
+    testImplementation(kotlin("test"))
+    testImplementation("junit:junit:4.13.2")
+
     // Instrumented accessibility tests (src/androidTest). Test-only: none of these is in the release app, and
     // ui-test-manifest only adds the test host activity to the debug build.
     androidTestImplementation(composeBom)

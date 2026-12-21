@@ -57,6 +57,7 @@ import app.kaan.AppController
 import app.kaan.Screen
 import app.kaan.domain.CheckEngine
 import app.kaan.domain.CheckStatus
+import app.kaan.domain.Explainer
 import app.kaan.domain.Language
 import app.kaan.domain.HomeSummary
 import app.kaan.domain.Machine
@@ -70,14 +71,20 @@ import app.kaan.ui.components.MenuAction
 import app.kaan.ui.components.PrimaryButton
 import app.kaan.ui.components.ScreenFrame
 import app.kaan.ui.components.SectionTitle
-import app.kaan.ui.components.StatusPill
 import app.kaan.ui.components.TextAction
 import app.kaan.ui.motion.enterRise
 import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.StatusGlyph
+import app.kaan.ui.theme.forScript
+import app.kaan.ui.theme.statusPalette
+import app.kaan.ui.voice.VoicePrint
+import app.kaan.ui.voice.VoiceShapes
 
-private val SUMMARY_GLYPH_SIZE = 24.dp
-private val CARD_GLYPH_SIZE = 44.dp
+private val SUMMARY_GLYPH_SIZE = 22.dp
+private val TILE_SIZE = 52.dp
+private val TILE_GLYPH_SIZE = 34.dp
+private val CARD_PRINT_WIDTH = 124.dp
+private val CARD_PRINT_HEIGHT = 50.dp
 private val SAMPLE_BORDER_WIDTH = 2.dp
 private val CHOICE_TICK_SIZE = 16.dp
 private val CHOICE_TICK_INSET = 4.dp
@@ -123,6 +130,7 @@ private const val TICK_STROKE_FRACTION = 0.14f
 fun MachineListScreen(c: AppController) {
     val lang = c.language
     var adding by remember { mutableStateOf(false) }
+    var choosingLook by remember { mutableStateOf(false) }
     val machines = c.machines
     // Another screen (the sample machine) asked to add a machine: open the dialog here, once.
     LaunchedEffect(c.addMachineRequested) {
@@ -136,20 +144,19 @@ fun MachineListScreen(c: AppController) {
         title = "Kaan",
         lang = lang,
         onToggleLanguage = c::toggleLanguage,
-        menu = listOf(
-            MenuAction(Ui.t(lang, "About and limits", "जानकारी और सीमाएँ")) { c.open(Screen.About) },
-            MenuAction(Ui.t(lang, "Field recording", "फ़ील्ड रिकॉर्डिंग")) { c.open(Screen.Lab) },
-        ),
-        bottomBar = {
-            PrimaryButton(Ui.t(lang, "Add machine", "मशीन जोड़ें"), onClick = { adding = true })
-            // Pinned here, not at the end of the list: with no machine at hand it is the only way in, so it must
-            // be visible at every screen height and text size.
-            if (machines.none { it.isSample }) {
-                // On first run it arrives with the last of the blocks above it; with machines on file it is just there.
-                val entrance = if (machines.isEmpty()) Modifier.enterRise(LAST_FIRST_RUN_RISE_INDEX) else Modifier
-                TextAction(Ui.t(lang, "See a sample machine", "सैंपल मशीन देखें"), onClick = c::openSample, modifier = entrance)
+        isWordmark = true,
+        menu = buildList {
+            add(MenuAction(Ui.t(lang, "Appearance", "दिखावट")) { choosingLook = true })
+            // With machines on file the sample is a menu item; on first run it is a link in the page itself.
+            if (machines.isNotEmpty() && machines.none { it.isSample }) {
+                add(MenuAction(Ui.t(lang, "See a sample machine", "सैंपल मशीन देखें"), onClick = c::openSample))
             }
+            add(MenuAction(Ui.t(lang, "About and limits", "जानकारी और सीमाएँ")) { c.open(Screen.About) })
+            add(MenuAction(Ui.t(lang, "Field recording", "फ़ील्ड रिकॉर्डिंग")) { c.open(Screen.Lab) })
         },
+        // Pinned here, not at the end of the list: with no machine at hand it is the only way in, so it must
+        // be visible at every screen height and text size. It is the only thing pinned: one button, one job.
+        bottomBar = { PrimaryButton(Ui.t(lang, "Add machine", "मशीन जोड़ें"), onClick = { adding = true }) },
     ) {
         if (c.unreadableFiles.isNotEmpty()) {
             KCard(container = MaterialTheme.colorScheme.errorContainer) {
@@ -166,6 +173,10 @@ fun MachineListScreen(c: AppController) {
         } else {
             MachineList(c, machines, lang)
         }
+    }
+
+    if (choosingLook) {
+        AppearanceDialog(lang, current = c.themeChoice, onPick = c::chooseTheme, onDismiss = { choosingLook = false })
     }
 
     if (adding) {
@@ -222,16 +233,30 @@ private fun lastActivityMs(machine: Machine): Long = machine.checks.lastOrNull()
  */
 internal fun worstFlaggedStatus(machines: List<Machine>): CheckStatus? = HomeSummary.worstFlagged(machines)
 
-/** How many machines, and how many need a look: the first thing the owner of several machines wants. */
+/**
+ * How many machines, and how many need a look: the first thing the owner of several machines wants. After the sentence
+ * come the flagged states as a shape and a number, worst first, so "2 to look at" can be read as "one changed, one to watch".
+ */
 @Composable
 private fun Summary(machines: List<Machine>, lang: Language) {
     val real = machines.filterNot { it.isSample }
-    val worstFlagged = worstFlaggedStatus(real)
+    val counts = SUMMARY_STATES.map { status ->
+        status to real.count { it.baselineComplete && it.currentCheck?.status == status }
+    }.filter { it.second > 0 }
     Row(Modifier.mergedRow(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (worstFlagged != null) StatusGlyph(worstFlagged, size = SUMMARY_GLYPH_SIZE)
         Text(HomeSummary.line(machines, lang), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        // The sentence already says how many; the shapes and numbers are for a glance and are not read out a second time.
+        counts.forEach { (status, count) ->
+            Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                StatusGlyph(status, size = SUMMARY_GLYPH_SIZE)
+                Text("$count", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
     }
 }
+
+/** The flagged states the summary counts, worst first. */
+private val SUMMARY_STATES = listOf(CheckStatus.CHANGED, CheckStatus.WATCH, CheckStatus.SIGNAL_LOST)
 
 /** First run, no machines: say what Kaan does in one line, show how, and offer two ways forward (real or sample). */
 @Composable
@@ -270,6 +295,8 @@ private fun EmptyHome(c: AppController, lang: Language) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.enterRise(LAST_FIRST_RUN_RISE_INDEX),
     )
+    // The sample is offered here, in the page, on first run; with machines on file it moves into the menu.
+    TextAction(Ui.t(lang, "See a sample machine", "सैंपल मशीन देखें"), onClick = c::openSample, modifier = Modifier.enterRise(LAST_FIRST_RUN_RISE_INDEX))
 }
 
 /** One how-it-works step, read by a screen reader as a single item (number, title and detail together). */
@@ -302,33 +329,59 @@ private fun MachineCard(machine: Machine, lang: Language, onClick: () -> Unit) {
     }
 }
 
-/** A real machine: its latest status shape (or its learning ring), name, last check, and a chevron that says "opens". */
+/**
+ * A real machine: a tile with its status shape (or its learning arcs), the name, when it was last checked, a chevron
+ * that says "opens", and one row that says the state once in words with the machine's voice print beside it.
+ * A machine whose latest check is clearly different gets a heavier edge in that colour, so it is the first thing seen.
+ */
 @Composable
 private fun RealMachineCard(machine: Machine, lang: Language, onClick: () -> Unit) {
     val last = machine.currentCheck
-    KCard(onClick = onClick) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (machine.baselineComplete && last != null) {
-                StatusGlyph(last.status, size = CARD_GLYPH_SIZE)
-            } else {
-                LearningGlyph(done = machine.baselineChecks, total = CheckEngine.BASELINE_CHECKS)
-            }
+    val status = if (machine.baselineComplete) last?.status else null
+    val palette = status?.let { statusPalette(it) }
+    val needsLook = status == CheckStatus.CHANGED
+    KCard(
+        onClick = onClick,
+        border = if (needsLook && palette != null) BorderStroke(Dimens.flaggedEdge, palette.line) else null,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StatusTile(status, machine)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 MachineNameText(machine, lang)
-                Text(machineSubtitle(machine, lang), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(machineSubtitle(machine, lang), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Chevron()
         }
-        MachineStateLine(machine, lang)
+        MachineStateRow(machine, lang, status)
+    }
+}
+
+/** The 52 dp tile: the status tint with its shape on it, or a plain inset with the learning arcs. */
+@Composable
+private fun StatusTile(status: CheckStatus?, machine: Machine) {
+    val palette = status?.let { statusPalette(it) }
+    Box(
+        Modifier
+            .size(TILE_SIZE)
+            .clip(MaterialTheme.shapes.small)
+            .background(palette?.container ?: MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (status != null) {
+            StatusGlyph(status, size = TILE_GLYPH_SIZE)
+        } else {
+            LearningGlyph(done = machine.baselineChecks, total = CheckEngine.BASELINE_CHECKS)
+        }
     }
 }
 
 /** The machine's name on a list card: at most [NAME_MAX_LINES] lines, so one long name cannot push its card off the screen. */
 @Composable
 private fun MachineNameText(machine: Machine, lang: Language) {
+    val name = Ui.machineName(machine, lang)
     Text(
-        Ui.machineName(machine, lang),
-        style = MaterialTheme.typography.titleMedium,
+        name,
+        style = MaterialTheme.typography.titleLarge.forScript(name),
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = NAME_MAX_LINES,
         overflow = TextOverflow.Ellipsis,
@@ -342,22 +395,35 @@ private fun machineSubtitle(machine: Machine, lang: Language): String {
     return kind + " · " + Ui.t(lang, "Checked $ago", "$ago जाँची गई")
 }
 
+/**
+ * The state said once, in words, with the voice print beside it. A machine still learning says how far it is, and one
+ * waiting for its first check says so; neither has a picture yet. The picture is decorative: the word beside it is the answer.
+ */
 @Composable
-private fun MachineStateLine(machine: Machine, lang: Language) {
+private fun MachineStateRow(machine: Machine, lang: Language, status: CheckStatus?) {
     val last = machine.currentCheck
-    when {
-        !machine.baselineComplete -> Text(
+    if (status == null || last == null) {
+        val text = if (!machine.baselineComplete) {
             Ui.t(lang, "Learning its normal: ${machine.baselineChecks} of ${CheckEngine.BASELINE_CHECKS} checks",
-                "सामान्य स्थिति सीख रहा है: ${CheckEngine.BASELINE_CHECKS} में से ${machine.baselineChecks} जाँच"),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
+                "सामान्य स्थिति सीख रहा है: ${CheckEngine.BASELINE_CHECKS} में से ${machine.baselineChecks} जाँच")
+        } else {
+            Ui.t(lang, "Ready for the first check", "पहली जाँच के लिए तैयार")
+        }
+        Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    val palette = statusPalette(status)
+    val shape = remember(machine) { VoiceShapes.of(machine, last) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            Explainer.shortStatusLabel(status, lang),
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.onContainer,
+            modifier = Modifier.weight(1f),
         )
-        last == null -> Text(
-            Ui.t(lang, "Ready for the first check", "पहली जाँच के लिए तैयार"),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        else -> StatusPill(last.status, lang)
+        if (shape != null) {
+            VoicePrint(shape, status, Modifier.size(CARD_PRINT_WIDTH, CARD_PRINT_HEIGHT).clearAndSetSemantics {})
+        }
     }
 }
 
@@ -402,7 +468,7 @@ private fun LearningGlyph(done: Int, total: Int) {
     val filled = MaterialTheme.colorScheme.primary
     val open = MaterialTheme.colorScheme.outline
     val count = total.coerceAtLeast(1)
-    Canvas(Modifier.size(CARD_GLYPH_SIZE)) {
+    Canvas(Modifier.size(TILE_GLYPH_SIZE)) {
         val stroke = size.minDimension * LEARNING_STROKE_FRACTION
         val inset = stroke / 2f
         val arcSize = Size(size.width - stroke, size.height - stroke)

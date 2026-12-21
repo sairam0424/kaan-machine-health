@@ -57,6 +57,21 @@ object Motion {
 
     /** An ease-out for state changes that stay on screen (a bar growing, a ring filling). */
     val Settle: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+    /** A quick start and a long, soft landing: the curve for the signal pieces (a voice print drawing, a bar filling, a status changing). */
+    val Effects: Easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+    /** A voice print's line draws in from the left over this long. */
+    const val DRAW_MS = 760
+
+    /** A bar fills over this long. */
+    const val BAR_MS = 500
+
+    /** A status changes colour and tint over this long (its shape swaps in [EXIT_MS]). */
+    const val MORPH_MS = 250
+
+    /** The one pulse when the machine has learned its normal: a single breath of the ink dot, no confetti, no score. */
+    const val PULSE_MS = 900
 }
 
 /**
