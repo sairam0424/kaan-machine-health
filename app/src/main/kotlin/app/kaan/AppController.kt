@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -19,6 +20,7 @@ import app.kaan.capture.ScanSession
 import app.kaan.capture.toCaptureData
 import app.kaan.domain.CaptureFiles
 import app.kaan.domain.CancelAction
+import app.kaan.domain.CancellableWait
 import app.kaan.domain.CheckEngine
 import app.kaan.domain.CheckOutcome
 import app.kaan.domain.CheckPersistence
@@ -288,10 +290,11 @@ class AppController(private val context: Context) {
     /**
      * Cancel or Back during a scan. Asks first once recording has started, because stopping throws
      * away up to 30 s of work; cancels at once during the countdown; does nothing once the
-     * recording is finished and being saved, because there is nothing left to stop.
+     * recording is finished and being saved, because there is nothing left to stop. A Cancel (or Back) in the first moments of
+     * a check's countdown is ignored: it is the second tap of a double tap on the button that started the check.
      */
     fun requestCancel() {
-        when (scan.requestCancel()) {
+        when (scan.requestCancel(SystemClock.elapsedRealtime())) {
             CancelAction.ASK_FIRST -> cancelPrompt = true
             CancelAction.CANCEL_NOW -> cancelScan()
             CancelAction.IGNORE -> Unit
@@ -339,7 +342,7 @@ class AppController(private val context: Context) {
                 "यह उदाहरण का डेटा है, असली मशीन नहीं, इसलिए इसकी जाँच नहीं हो सकती। रिकॉर्ड करने के लिए अपनी मशीन जोड़ें।"))
             return
         }
-        if (!scan.start()) return
+        if (!scan.start(SystemClock.elapsedRealtime())) return
         // A machine whose sound baseline was made with one microphone source must be checked with the same one.
         val requiredSource = machine.sound?.audioSource
         // The first checks teach the machine's normal and are done by people still learning the spot: more time to place the phone.
@@ -349,8 +352,8 @@ class AppController(private val context: Context) {
             try {
                 for (left in preRoll downTo 1) {
                     post { screen = Screen.Checking(machineId, CheckPhase.GetReady(left, preRoll)) }
-                    Thread.sleep(1000)
-                    if (scan.cancelRequested) throw CancellationException()
+                    // Sliced, so a Cancel acts within 100 ms instead of after up to a second.
+                    if (CancellableWait.sleep(1000L, isCancelled = { scan.cancelRequested })) throw CancellationException()
                 }
                 buzz(60)
                 scan.recordingStarted()
@@ -359,8 +362,9 @@ class AppController(private val context: Context) {
                 ) { p ->
                     post { screen = Screen.Checking(machineId, CheckPhase.Recording(p.elapsedMs, p.totalMs, p.vibrationLevel, p.soundLevel)) }
                 }
-                // From here the recording is complete and will be saved: there is nothing left to cancel.
-                scan.recordingEnded()
+                // From here the recording is complete and will be saved: there is nothing left to cancel. Unless a Stop or a
+                // leave landed just as it ended: the screen said nothing would be saved, so drop it.
+                if (!scan.recordingEnded()) throw CancellationException()
                 post { cancelPrompt = false }
                 buzz(200)
                 post { screen = Screen.Checking(machineId, CheckPhase.Analysing) }
@@ -390,6 +394,7 @@ class AppController(private val context: Context) {
 
     /** Records 30 seconds and saves the raw data without scoring it (field recordings). */
     fun startLab(label: String) {
+        // No tap guard here: on this screen Cancel is not where the button that starts the recording was.
         if (!scan.start()) return
         lab = LabUi.GetReady(LAB_PRE_ROLL_SECONDS)
         Thread({
@@ -397,8 +402,8 @@ class AppController(private val context: Context) {
                 // Time to put the phone on the machine: the countdown is not recorded.
                 for (left in LAB_PRE_ROLL_SECONDS downTo 1) {
                     post { lab = LabUi.GetReady(left) }
-                    Thread.sleep(1000)
-                    if (scan.cancelRequested) throw CancellationException()
+                    // Sliced, so a Cancel acts within 100 ms instead of after up to a second.
+                    if (CancellableWait.sleep(1000L, isCancelled = { scan.cancelRequested })) throw CancellationException()
                 }
                 buzz(60)
                 scan.recordingStarted()
@@ -406,7 +411,7 @@ class AppController(private val context: Context) {
                 val raw = ScanSession(context).run(SCAN_MS, isCancelled = { scan.cancelRequested }) { p ->
                     post { lab = LabUi.Recording(p.elapsedMs, p.totalMs, p.imuSamples, p.vibrationLevel, p.soundLevel) }
                 }
-                scan.recordingEnded()
+                if (!scan.recordingEnded()) throw CancellationException()
                 post {
                     cancelPrompt = false
                     lab = LabUi.Saving
@@ -461,7 +466,7 @@ class AppController(private val context: Context) {
 
     fun reportText(machineId: String): String? {
         val machine = machine(machineId) ?: return null
-        val lines = Explainer.reportLines(machine, machine.checks.lastOrNull(), language, ZoneId.systemDefault())
+        val lines = Explainer.reportLines(machine, machine.currentCheck, language, ZoneId.systemDefault())
         return lines.joinToString("\n")
     }
 
