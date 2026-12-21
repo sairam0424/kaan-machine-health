@@ -15,9 +15,25 @@ object HomeSummary {
     /** The built-in example machine is not counted: it is not the user's. */
     fun counts(machines: List<Machine>): Counts {
         val real = machines.filterNot { it.isSample }
-        val compared = real.filter { it.baselineComplete && it.checks.isNotEmpty() }
-        val flagged = compared.count { it.checks.last().status != CheckStatus.NORMAL }
+        val compared = real.filter { it.baselineComplete && it.currentCheck != null }
+        val flagged = compared.count { it.currentCheck?.status != CheckStatus.NORMAL }
         return Counts(real.size, flagged, compared.size)
+    }
+
+    /** Worst first: a machine that changed outranks one to watch, which outranks one whose signal was lost. */
+    private val FLAG_SEVERITY_ORDER = listOf(CheckStatus.CHANGED, CheckStatus.WATCH, CheckStatus.SIGNAL_LOST)
+
+    /**
+     * The latest status of the worst flagged real machine (changed, then to watch, then signal lost), or null when none is
+     * flagged. Only a check against a machine's current normal counts, and a machine still learning is never flagged.
+     */
+    fun worstFlagged(machines: List<Machine>): CheckStatus? {
+        val flagged = machines
+            .filter { !it.isSample && it.baselineComplete }
+            .mapNotNull { it.currentCheck?.status }
+            .filter { it != CheckStatus.NORMAL }
+            .toSet()
+        return FLAG_SEVERITY_ORDER.firstOrNull { it in flagged }
     }
 
     fun line(machines: List<Machine>, lang: Language): String = line(counts(machines), lang)

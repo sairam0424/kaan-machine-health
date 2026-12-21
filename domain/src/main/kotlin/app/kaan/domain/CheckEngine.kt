@@ -145,7 +145,7 @@ object CheckEngine {
             edgesHz = audioPipeline.plan.edgesHz.toList(),
             vectors = emptyList(),
         )).withVector(snd.profile.bandDb)
-        val updated = machine.copy(vibration = vibBase, sound = soundBase, baselineSinceEpochMs = nowEpochMs)
+        val updated = machine.copy(vibration = vibBase, sound = soundBase, baselineSinceEpochMs = nowEpochMs, historyBeforeBaseline = machine.checks.size)
         return CheckOutcome.BaselineAdded(updated, updated.baselineChecks, BASELINE_CHECKS)
     }
 
