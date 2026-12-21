@@ -209,7 +209,7 @@ Built and tested in CI with JDK 21 (the code targets Java 17) and the Android SD
 
 ```
 ./gradlew :core-dsp:test :domain:test :tools:test   # 343 tests, no phone needed
-./gradlew :app:testDebugUnitTest                     # 20 tests of the look: contrast, colour-blind distance, voice print, mixed-script text, theme choice (by hand: not in CI yet)
+./gradlew :app:testDebugUnitTest                     # 24 tests of the look: contrast, colour-blind distance, voice print, mixed-script text, theme choice (by hand: not in CI yet)
 ANDROID_SERIAL=<emulator-serial> ./gradlew :app:connectedDebugAndroidTest   # 28 accessibility and layout tests, on one emulator (refuses to start unless ANDROID_SERIAL names an emulator)
 ./gradlew :app:assembleDebug                         # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :tools:run --args="analyze <capture-folder>"
