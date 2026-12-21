@@ -51,13 +51,18 @@ private val BAND_EDGE = 1.3.dp
 private val HATCH_STEP = 6.dp
 private val HATCH_WIDTH = 1.5.dp
 private val LINE_WIDTH = 2.6.dp
-private val LINE_WIDTH_QUIET_SMALL = 1.8.dp
+private val LINE_WIDTH_SMALL = 1.8.dp
 private val LOST_WIDTH = 2.8.dp
 private val LOST_DASH = 3.dp
 private val LOST_GAP = 4.dp
 private const val SMALL_BAND_ALPHA = 0.4f
 private const val SMALL_EXCESS_ALPHA = 0.85f
 private const val LARGE_EXCESS_ALPHA = 0.55f
+
+/** Stands in for a draw-in that is already finished. */
+private val FinishedDrawIn: State<Float> = object : State<Float> {
+    override val value: Float = 1f
+}
 
 /** What one segment looks like once placed: all in pixels. */
 private class SegmentGeometry(
@@ -84,7 +89,9 @@ private fun geometryOf(shape: VoiceShape, width: Float, height: Float, density: 
     val small = height < SMALL_BELOW.value * density
     val baseY = height - BASE_PAD.value * density
     val usableHeight = height - (BASE_PAD.value + TOP_PAD.value) * density
-    val amp = usableHeight / max(shape.peakLevel, MIN_PEAK).toFloat()
+    // A thumbnail needs a thicker band than the large picture, or the line lies over all of it and the band reads as a shadow.
+    val minHalf = if (small) SMALL_MIN_HALF_LEVEL else VoiceShape.MIN_HALF_LEVEL
+    val amp = usableHeight / max(shape.peak(minHalf), MIN_PEAK).toFloat()
     val total = shape.segments.sumOf { it.size }
     // A little air at each side, so the first and last point never touch the frame the picture sits in.
     val side = (if (small) THUMB_SIDE_PAD else SIDE_PAD).value * density
@@ -93,16 +100,16 @@ private fun geometryOf(shape: VoiceShape, width: Float, height: Float, density: 
     var left = side
     val segments = shape.segments.map { seg ->
         val segWidth = usable * seg.size / total
-        val g = segmentGeometry(shape, seg, left, segWidth, baseY, amp)
+        val g = segmentGeometry(shape, seg, left, segWidth, baseY, amp, minHalf)
         left += segWidth + gapPx
         g
     }
     return PrintGeometry(segments, baseY, side, width - side, small)
 }
 
-private fun segmentGeometry(shape: VoiceShape, seg: VoiceSegment, left: Float, width: Float, baseY: Float, amp: Float): SegmentGeometry {
+private fun segmentGeometry(shape: VoiceShape, seg: VoiceSegment, left: Float, width: Float, baseY: Float, amp: Float, minHalf: Double): SegmentGeometry {
     val n = (seg.size - 1) * SAMPLES_PER_BAND + 1
-    val xs = FloatArray(n) { left + width * it / (n - 1) }
+    val xs = FloatArray(n) { left + width * it / max(n - 1, 1) }
     val topY = FloatArray(n)
     val botY = FloatArray(n)
     val latestY = seg.latest?.let { FloatArray(n) }
@@ -110,7 +117,7 @@ private fun segmentGeometry(shape: VoiceShape, seg: VoiceSegment, left: Float, w
         val t = j.toDouble() / SAMPLES_PER_BAND
         val usual = spline(seg.usual, t)
         val level = shape.level(usual)
-        val half = shape.halfLevel(max(spline(seg.half, t), VoiceShape.MIN_HALF_DB))
+        val half = shape.halfLevel(max(spline(seg.half, t), VoiceShape.MIN_HALF_DB), minHalf)
         topY[j] = baseY - amp * (level + half).toFloat()
         botY[j] = baseY - amp * max(level - half, 0.0).toFloat()
         if (latestY != null) latestY[j] = baseY - amp * shape.level(spline(seg.latest!!, t)).toFloat()
@@ -128,7 +135,10 @@ private fun segmentGeometry(shape: VoiceShape, seg: VoiceSegment, left: Float, w
         }
     }
     val excess = Path()
-    if (latestY != null) addExcess(excess, xs, topY, latestY)
+    if (latestY != null) {
+        addExcess(excess, xs, topY, latestY)
+        addDeficit(excess, xs, botY, latestY)
+    }
     return SegmentGeometry(band, line, excess)
 }
 
@@ -151,7 +161,27 @@ private fun addExcess(into: Path, xs: FloatArray, topY: FloatArray, latestY: Flo
     }
 }
 
+/** The same for a check that is weaker than usual: where the line drops below the band's bottom edge, that gap is the change. */
+private fun addDeficit(into: Path, xs: FloatArray, botY: FloatArray, latestY: FloatArray) {
+    var start = -1
+    for (j in 0..xs.size) {
+        val below = j < xs.size && latestY[j] > botY[j] + EXCESS_MIN_PX
+        if (below && start < 0) start = j
+        if (!below && start >= 0) {
+            val end = j - 1
+            if (end > start) {
+                into.moveTo(xs[start], latestY[start])
+                for (k in start + 1..end) into.lineTo(xs[k], latestY[k])
+                for (k in end downTo start) into.lineTo(xs[k], botY[k])
+                into.close()
+            }
+            start = -1
+        }
+    }
+}
+
 private const val EXCESS_MIN_PX = 0.5f
+private const val SMALL_MIN_HALF_LEVEL = 0.1
 private const val MIN_PEAK = 0.05
 
 /** The colours a print draws with, read from the theme. */
@@ -171,8 +201,10 @@ private class PrintColors(
  * once when the picture first appears, and is simply there with animations off. Decorative: callers describe it.
  */
 @Composable
-fun VoicePrint(shape: VoiceShape, status: CheckStatus?, modifier: Modifier = Modifier) {
-    val progress = rememberDrawIn(key = status, durationMs = Motion.DRAW_MS, easing = Motion.Effects)
+fun VoicePrint(shape: VoiceShape, status: CheckStatus?, modifier: Modifier = Modifier, animate: Boolean = true) {
+    // Only a fresh answer draws itself in; the same picture on a screen the user comes back to is simply there.
+    val drawIn = rememberDrawIn(key = status, durationMs = Motion.DRAW_MS, easing = Motion.Effects)
+    val progress = if (animate) drawIn else FinishedDrawIn
     val p = if (status != null) statusPalette(status) else null
     val colors = PrintColors(
         ink = MaterialTheme.colorScheme.onSurface,
@@ -203,13 +235,13 @@ private fun DrawScope.drawPrint(g: PrintGeometry, status: CheckStatus?, c: Print
     }
     g.segments.forEach { drawBand(it, g.small, c, density) }
     if (status == null) return
-    val isQuietSmall = g.small && status == CheckStatus.NORMAL
     // A normal check is drawn in ink, quietly: only a change earns the status colour.
     val lineColor = when (status) {
         CheckStatus.NORMAL -> if (g.small) c.ink2 else c.ink
         else -> c.line
     }
-    val width = (if (isQuietSmall) LINE_WIDTH_QUIET_SMALL else LINE_WIDTH).toPx()
+    // A thumbnail's line is always the thinner one, so the band stays visible on both sides of it.
+    val width = (if (g.small) LINE_WIDTH_SMALL else LINE_WIDTH).toPx()
     val excessAlpha = if (g.small) SMALL_EXCESS_ALPHA else LARGE_EXCESS_ALPHA
     g.segments.forEach { seg ->
         if (status != CheckStatus.NORMAL) drawPath(seg.excess, c.excess.copy(alpha = excessAlpha * progress), style = Fill)

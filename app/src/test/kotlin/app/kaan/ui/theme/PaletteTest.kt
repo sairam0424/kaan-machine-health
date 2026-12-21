@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 /**
  * Checks the numbers behind the look, on a desktop JVM: every text pair is readable (WCAG 4.5:1), every edge and shape
  * is visible (3:1), and the four status colours stay apart for a colour-blind owner (CIEDE2000 distance after a
- * Machado 2009 simulation of each kind of colour-vision deficiency). A palette edit that breaks one fails here.
+ * Machado 2009 simulation of each kind of colour-vision deficiency). A palette edit that breaks one fails when these tests run; they are run by hand (`:app:testDebugUnitTest`), CI does not run the app's tests yet.
  */
 class PaletteTest {
     private val sets = listOf("light" to Palette.Light, "dark" to Palette.Dark)
@@ -186,8 +186,8 @@ class PaletteTest {
     @Test
     fun theFourStatusColoursStayApartForEveryKindOfColourBlindness() {
         // The colours alone are never the only carrier (each has a shape and a word); this is the second line of defence.
-        // Closest pair measured when the palette was chosen: 16.4 (dark) and 16.9 (light). The old green, amber, red and
-        // slate palette had pairs at 1.7 and 2.6. Ten is a clear, deliberate difference; a regression to the old
+        // Closest pair measured by this test: about 16.4 (dark) and 16.6 (light). The old green, amber, red and
+        // slate palette had pairs at 1.8 and 2.6. Ten is a clear, deliberate difference; a regression to the old
         // look falls far under it.
         val minimum = 10.0
         for ((name, set) in sets) {
@@ -206,7 +206,7 @@ class PaletteTest {
 
     @Test
     fun theColourDistanceCheckItselfSeesTheOldPaletteAsTooClose() {
-        // The checker has to be able to fail: the previous palette's amber and red were 1.7 apart for a deutan reader.
+        // The checker has to be able to fail: the previous palette's amber and red were under 2 apart for a deutan reader.
         val oldWatch = 0xFF8F5700L
         val oldChanged = 0xFFB3261EL
         val d = deltaE2000(lab(oldWatch, "deutan"), lab(oldChanged, "deutan"))

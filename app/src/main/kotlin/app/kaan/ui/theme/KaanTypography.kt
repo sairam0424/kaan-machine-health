@@ -45,6 +45,12 @@ private val NotoDevanagari = FontFamily(
     variable(R.font.noto_sans_devanagari, WEIGHT_ANSWER),
 )
 
+/** The two faces by name, for the few places that must pick one whatever the language (the language switch, English runs inside Hindi). */
+object KaanFonts {
+    val latin: FontFamily get() = Atkinson
+    val devanagari: FontFamily get() = NotoDevanagari
+}
+
 /** Keeps the full line height on the first and last line, so a Devanagari mark above or below the line is not cut. */
 private val DevanagariLineHeight = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
 

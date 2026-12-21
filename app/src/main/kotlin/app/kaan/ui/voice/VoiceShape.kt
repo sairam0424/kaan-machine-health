@@ -5,6 +5,7 @@ import app.kaan.domain.Channel
 import app.kaan.domain.ChannelBaseline
 import app.kaan.domain.ChangeNote
 import app.kaan.domain.Machine
+import app.kaan.dsp.DriftThresholds
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -71,17 +72,20 @@ class VoiceShape(val segments: List<VoiceSegment>) {
      * [MIN_HALF_LEVEL]: a very steady machine would otherwise have a band thinner than its own outline, and the
      * picture would show a line where it means to show a range.
      */
-    fun halfLevel(halfDb: Double): Double = max(halfDb / rangeDb, MIN_HALF_LEVEL)
+    fun halfLevel(halfDb: Double, minHalf: Double = MIN_HALF_LEVEL): Double = max(halfDb / rangeDb, minHalf)
 
     /** The tallest [level] anything in the picture reaches, so the drawing can scale it to fit without clipping. */
     val peakLevel: Double
-        get() = segments.maxOf { s ->
-            (0 until s.size).maxOf { i -> max(level(s.usual[i]) + halfLevel(s.half[i]), s.latest?.let { level(it[i]) } ?: 0.0) }
-        }
+        get() = peak(MIN_HALF_LEVEL)
+
+    /** The tallest [level] anything reaches when the band is drawn at least [minHalf] thick on each side. */
+    fun peak(minHalf: Double): Double = segments.maxOf { s ->
+        (0 until s.size).maxOf { i -> max(level(s.usual[i]) + halfLevel(s.half[i], minHalf), s.latest?.let { level(it[i]) } ?: 0.0) }
+    }
 
     companion object {
-        /** The scorer never trusts a spread below this (see DriftThresholds.priorSigmaDb), so the drawing does not either. */
-        const val MIN_HALF_DB = 2.0
+        /** The scorer never trusts a spread below this, so the drawing does not either. It is the scorer's own number, not a copy of it. */
+        val MIN_HALF_DB: Double = DriftThresholds().priorSigmaDb
 
         /** At least this many dB tall. */
         const val MIN_RANGE_DB = 24.0
@@ -92,14 +96,20 @@ class VoiceShape(val segments: List<VoiceSegment>) {
 }
 
 object VoiceShapes {
+    /** Two bands need three edges. */
+    private const val MIN_EDGES = 3
+
+
     /**
      * The usual shape of [machine] with [record] drawn over it, or null when the machine has not learned a normal yet
-     * (or its two sensors disagree on how many normal checks there are). [record] null draws the usual range alone.
+     * (either sensor has no normal check, or too few bands to draw a ridge). [record] null draws the usual range alone.
      */
     fun of(machine: Machine, record: CheckRecord?): VoiceShape? {
         val vibration = machine.vibration ?: return null
         val sound = machine.sound ?: return null
         if (vibration.vectors.isEmpty() || sound.vectors.isEmpty()) return null
+        // A ridge needs at least two bands to run between; the real band plans have 12 and 16.
+        if (vibration.edgesHz.size < MIN_EDGES || sound.edgesHz.size < MIN_EDGES) return null
         return VoiceShape(
             listOf(
                 segmentOf(vibration, Channel.VIBRATION, record?.notes),

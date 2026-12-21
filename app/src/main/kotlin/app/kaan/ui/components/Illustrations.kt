@@ -15,7 +15,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.kaan.ui.theme.KaanTheme
 
 /**
  * A motor with the phone lying flat on its body, a strip of tape marking the spot, and vibration
@@ -28,7 +27,8 @@ fun PlacementIllustration(description: String, modifier: Modifier = Modifier, he
     val edge = MaterialTheme.colorScheme.outline
     val phone = MaterialTheme.colorScheme.primary
     val screen = MaterialTheme.colorScheme.primaryContainer
-    val accent = KaanTheme.colors.accent
+    // Neutral on purpose: amber means "a little different" everywhere else in the app, so a picture of a phone on a machine must not use it.
+    val accent = MaterialTheme.colorScheme.onSurfaceVariant
     Canvas(
         modifier
             .fillMaxWidth()

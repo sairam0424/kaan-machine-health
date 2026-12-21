@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -174,14 +173,14 @@ fun StatusHero(
     ) {
         HeroWord(status, lang, p.onContainer, isStacked, reveal)
         Explainer.statusQualifier(status, lang)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = p.onContainer) }
-        if (voice != null) HeroPrint(voice, status, lang, p)
+        if (voice != null) HeroPrint(voice, status, lang, p, animate = reveal)
         if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = p.onContainer)
     }
 }
 
 /** The voice print in a small card of its own, the two sensors named under it, and a key to the band and the line. */
 @Composable
-private fun HeroPrint(voice: VoiceShape, status: CheckStatus, lang: Language, p: StatusPalette) {
+private fun HeroPrint(voice: VoiceShape, status: CheckStatus, lang: Language, p: StatusPalette, animate: Boolean) {
     Column(Modifier.clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         VoicePrint(
             voice, status,
@@ -191,19 +190,22 @@ private fun HeroPrint(voice: VoiceShape, status: CheckStatus, lang: Language, p:
                 .clip(MaterialTheme.shapes.small)
                 .background(MaterialTheme.colorScheme.surface)
                 .border(HERO_PRINT_EDGE, p.onContainer, MaterialTheme.shapes.small),
+            animate = animate,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(Ui.t(lang, "Vibration", "कंपन"), style = MaterialTheme.typography.bodySmall, color = p.onContainer)
             Text(Ui.t(lang, "Sound", "आवाज़"), style = MaterialTheme.typography.bodySmall, color = p.onContainer)
         }
-        PrintKey(lang, p)
+        PrintKey(lang, p, status)
     }
 }
 
 /** "usual" with its hatched swatch and "latest check" with its line, drawn in the same colours as the print. */
 @Composable
-private fun PrintKey(lang: Language, p: StatusPalette) {
+private fun PrintKey(lang: Language, p: StatusPalette, status: CheckStatus) {
     val hatch = MaterialTheme.colorScheme.outlineVariant
+    // The key shows the line as the print draws it: a normal check is ink, a change is in its status colour.
+    val lineColor = if (status == CheckStatus.NORMAL) MaterialTheme.colorScheme.onSurface else p.line
     val edge = KaanTheme.colors.ink3
     Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
         KeyItem(Ui.t(lang, "usual", "सामान्य"), p.onContainer) {
@@ -220,7 +222,15 @@ private fun PrintKey(lang: Language, p: StatusPalette) {
         }
         KeyItem(Ui.t(lang, "latest check", "ताज़ा जाँच"), p.onContainer) {
             Canvas(Modifier.size(LEGEND_SWATCH_WIDTH, 10.dp)) {
-                drawLine(p.line, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(lineColor, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+            }
+        }
+        // The filled gap is the change itself: say so in the key (a normal check has none).
+        if (status != CheckStatus.NORMAL) {
+            KeyItem(Ui.t(lang, "where it differs", "जहाँ अलग है"), p.onContainer) {
+                Canvas(Modifier.size(LEGEND_SWATCH_WIDTH, 10.dp)) {
+                    drawRect(p.content.copy(alpha = 0.55f))
+                }
             }
         }
     }

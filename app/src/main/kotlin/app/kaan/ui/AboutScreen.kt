@@ -1,7 +1,7 @@
 package app.kaan.ui
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import app.kaan.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import app.kaan.AppController

@@ -118,6 +118,9 @@ private val DarkColors = scheme(Palette.Dark, isDark = true)
 
 private val LocalKaanColors = staticCompositionLocalOf { LightKaanColors }
 
+/** The language the screen is in, for the one place that needs it below the theme: setting English runs inside Hindi text. */
+val LocalKaanLanguage = staticCompositionLocalOf { Language.EN }
+
 /** Radii: 10 for things inside a card, 16 for cards and buttons. */
 private val KaanShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
@@ -156,7 +159,10 @@ object KaanTheme {
  */
 @Composable
 fun KaanTheme(darkTheme: Boolean = false, language: Language = Language.EN, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalKaanColors provides if (darkTheme) DarkKaanColors else LightKaanColors) {
+    CompositionLocalProvider(
+        LocalKaanColors provides if (darkTheme) DarkKaanColors else LightKaanColors,
+        LocalKaanLanguage provides language,
+    ) {
         MaterialTheme(
             colorScheme = if (darkTheme) DarkColors else LightColors,
             typography = kaanTypography(language),

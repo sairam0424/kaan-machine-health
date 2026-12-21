@@ -1,6 +1,8 @@
 package app.kaan.ui.voice
 
 import app.kaan.domain.Channel
+import app.kaan.domain.ChangeNote
+import app.kaan.dsp.DriftThresholds
 import app.kaan.domain.CheckStatus
 import app.kaan.domain.SampleMachine
 import kotlin.math.abs
@@ -78,6 +80,25 @@ class VoiceShapeTest {
             assertTrue(shape.level(s.usual[b]) in 0.0..1.0)
             assertTrue(shape.halfLevel(s.half[b]) >= VoiceShape.MIN_HALF_LEVEL - 1e-12)
         }
+    }
+
+    @Test
+    fun theDrawnFloorOfTheBandIsTheScorersOwnFloorNotACopy() {
+        assertEquals(DriftThresholds().priorSigmaDb, VoiceShape.MIN_HALF_DB, 0.0)
+    }
+
+    @Test
+    fun aWeakerThanUsualChangeLowersTheLineBelowTheUsualShape() {
+        val vibration = assertNotNull(machine.vibration)
+        val low = vibration.edgesHz[3]
+        val high = vibration.edgesHz[4]
+        val weaker = machine.checks.last().copy(notes = listOf(ChangeNote(Channel.VIBRATION, low, high, -8.0)))
+        val shape = assertNotNull(VoiceShapes.of(machine, weaker))
+        val segment = shape.segments.first { it.channel == Channel.VIBRATION }
+        assertEquals(segment.usual[3] - 8.0, assertNotNull(segment.latest)[3], 1e-9)
+        // The picture has to leave room for the drop: the floor sits at or under the lowest line.
+        assertTrue(shape.level(segment.usual[3] - 8.0) >= 0.0)
+        assertTrue(shape.floorDb <= segment.usual[3] - 8.0)
     }
 
     @Test

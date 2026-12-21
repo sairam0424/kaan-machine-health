@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import app.kaan.ui.components.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -19,6 +19,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -83,12 +87,13 @@ private val STEP_BUTTON_GAP = 8.dp
 private const val GLYPH_SPACING_SHARE = 0.9f
 private const val RING_SHARE = 0.85f
 
-private val CHART_HEIGHT = 196.dp
+private val CHART_HEIGHT = 212.dp
 private val MAX_GLYPH_SIDE = 22.dp
 
 /** Space kept free inside the canvas around the plot, so the end points' shapes are drawn and tapped in full. */
 private val PLOT_INSET_X = 14.dp
 private val PLOT_INSET_Y = 12.dp
+private val PLOT_BOTTOM_INSET = 26.dp
 private val BAND_EDGE = 1.5.dp
 private val CHANGED_STROKE = 2.dp
 private val TREND_STROKE = 2.4.dp
@@ -110,7 +115,7 @@ private const val RING_START_SCALE = 0.7f
 private enum class Trend { FURTHER, CLOSER, BACK_NEAR_NORMAL, STEADY }
 
 /** The colours the chart draws with, read once from the theme. */
-private class ChartColors(val line: Color, val ring: Color, val changed: Color, val hatch: Color, val edge: Color, val label: Color, val labelStrong: Color)
+private class ChartColors(val line: Color, val ring: Color, val changed: Color, val hatch: Color, val edge: Color, val label: Color, val labelStrong: Color, val halo: Color)
 
 /**
  * How far the chart has drawn in, each value 0 to 1. They are read only while drawing, so a frame of the
@@ -129,8 +134,10 @@ private class ChartScale(
     private val inset: Offset,
     private val count: Int,
     private val yMax: Double,
+    /** Room under the plot for the zone's name, which is drawn below the floor line. */
+    private val bottomInset: Float,
 ) {
-    private val plotHeight: Float get() = height - 2f * inset.y
+    private val plotHeight: Float get() = height - inset.y - bottomInset
     val left: Float get() = inset.x
     val right: Float get() = width - inset.x
     val step: Float get() = (width - 2f * inset.x) / (count - 1)
@@ -194,10 +201,11 @@ fun TrendChart(records: List<CheckRecord>, lang: Language, modifier: Modifier = 
 /** A key to the three shapes the points use, drawn with the same shapes and the words the rest of the app uses. */
 @Composable
 private fun StatusLegend(lang: Language) {
-    Row(
+    // Wraps onto a second line when the words are long (Hindi, large text) instead of squeezing the last one.
+    FlowRow(
         Modifier.clearAndSetSemantics {},
         horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         listOf(CheckStatus.NORMAL, CheckStatus.WATCH, CheckStatus.CHANGED).forEach { status ->
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -247,6 +255,7 @@ private fun TrendCanvas(shown: List<CheckRecord>, total: Int, pick: Int, lang: L
         edge = KaanTheme.colors.ink3,
         label = MaterialTheme.colorScheme.onSurfaceVariant,
         labelStrong = MaterialTheme.colorScheme.onSurface,
+        halo = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
     )
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall
@@ -278,22 +287,17 @@ private fun TrendCanvas(shown: List<CheckRecord>, total: Int, pick: Int, lang: L
             .pointerInput(shown.size, yMax) {
                 detectTapGestures { tap ->
                     val margin = Offset(PLOT_INSET_X.toPx(), PLOT_INSET_Y.toPx())
-                    val scale = ChartScale(size.width.toFloat(), size.height.toFloat(), margin, shown.size, yMax)
+                    val scale = ChartScale(size.width.toFloat(), size.height.toFloat(), margin, shown.size, yMax, PLOT_BOTTOM_INSET.toPx())
                     onPick(scale.indexAt(tap.x, last))
                 }
             },
     ) {
         val margin = Offset(PLOT_INSET_X.toPx(), PLOT_INSET_Y.toPx())
-        val scale = ChartScale(size.width, size.height, margin, shown.size, yMax)
+        val scale = ChartScale(size.width, size.height, margin, shown.size, yMax, PLOT_BOTTOM_INSET.toPx())
         drawGuides(scale, colors, measurer, labelStyle, clearlyLabel, usualLabel)
         drawTrendLine(shown, scale, colors.line, reveal.line.value)
         drawPoints(shown, pick, scale, fills, marks, edges, colors.ring, reveal)
-        // "Today" sits left of the newest point, once it has come in, so it never covers the point itself.
-        if (reveal.points.last().value >= 1f) {
-            val last = Offset(scale.x(shown.lastIndex), scale.y(shown.last().score))
-            val label = measurer.measure(todayLabel, labelBold.copy(color = colors.labelStrong))
-            drawText(label, topLeft = Offset(last.x - label.size.width - LABEL_GAP.toPx() * 2.5f, last.y - label.size.height / 2f))
-        }
+        if (reveal.points.last().value >= 1f) drawTodayLabel(shown, scale, measurer, todayLabel, labelBold.copy(color = colors.labelStrong), colors.halo)
     }
 }
 
@@ -377,10 +381,37 @@ private fun DrawScope.drawGuides(
     val changedY = scale.y(CHANGED_LINE)
     val dashes = PathEffect.dashPathEffect(floatArrayOf(DASH_ON.toPx(), DASH_OFF.toPx()))
     drawLine(colors.changed, Offset(scale.left, changedY), Offset(scale.right, changedY), strokeWidth = CHANGED_STROKE.toPx(), pathEffect = dashes)
-    val lineLabel = measurer.measure(clearlyLabel, style.copy(color = colors.label))
+    // Labels measure inside the plot's width and end in an ellipsis rather than run off it (large text, long Hindi).
+    val room = Constraints(maxWidth = (scale.right - scale.left - 8.dp.toPx()).toInt().coerceAtLeast(1))
+    val lineLabel = measurer.measure(clearlyLabel, style.copy(color = colors.label), overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = room)
     drawText(lineLabel, topLeft = Offset(scale.left + 4.dp.toPx(), changedY - lineLabel.size.height - 2.dp.toPx()))
-    val zoneLabel = measurer.measure(usualLabel, style.copy(color = colors.label))
+    val zoneLabel = measurer.measure(usualLabel, style.copy(color = colors.label), overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = room)
     drawText(zoneLabel, topLeft = Offset(scale.left, floorY + 4.dp.toPx()))
+}
+
+/**
+ * "Today" beside the newest point, on the side the line is not on: when the checks are rising the line comes in from below, so
+ * the word goes above and to the left; when they are falling it goes below. A faint page-coloured plate keeps it readable if it
+ * still crosses a guide.
+ */
+private fun DrawScope.drawTodayLabel(
+    shown: List<CheckRecord>,
+    scale: ChartScale,
+    measurer: TextMeasurer,
+    text: String,
+    style: TextStyle,
+    halo: Color,
+) {
+    val last = Offset(scale.x(shown.lastIndex), scale.y(shown.last().score))
+    val previous = Offset(scale.x(shown.lastIndex - 1), scale.y(shown[shown.lastIndex - 1].score))
+    val label = measurer.measure(text, style, overflow = TextOverflow.Clip, maxLines = 1)
+    val gap = LABEL_GAP.toPx()
+    val above = previous.y >= last.y
+    val x = (last.x - label.size.width - gap).coerceAtLeast(scale.left)
+    val rawY = if (above) last.y - label.size.height - gap else last.y + gap
+    val y = rawY.coerceIn(0f, size.height - label.size.height)
+    drawRoundRect(halo, Offset(x - 3.dp.toPx(), y - 1.dp.toPx()), Size(label.size.width + 6.dp.toPx(), label.size.height + 2.dp.toPx()), CornerRadius(4.dp.toPx()))
+    drawText(label, topLeft = Offset(x, y))
 }
 
 /** The line, revealed from the left up to [reveal] (0 to 1). Fully revealed it is drawn with no clip, exactly as at rest. */

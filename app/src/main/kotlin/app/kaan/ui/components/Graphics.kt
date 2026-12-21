@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -87,7 +86,6 @@ private val METER_CELL_RADIUS = 3.dp
 private val METER_CELL_EDGE = 1.dp
 private val METER_TICK_OVERHANG = 5.dp
 private val METER_TICK_WIDTH = 2.dp
-private val METER_MIN_VISIBLE_FILL = 4.dp
 private val METER_GLYPH_SIZE = 20.dp
 private val METER_MARK_STROKE = 2.4.dp
 private const val METER_CHECK_START_X = 0.18f

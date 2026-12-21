@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -32,7 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import app.kaan.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -285,8 +284,10 @@ private fun Recording(phase: CheckPhase.Recording, lang: Language, showHint: Boo
     val seconds = (phase.elapsedMs / 1000).toInt()
     val totalSeconds = (phase.totalMs / 1000).toInt()
     val isLarge = isLargeText()
-    // On a short screen the live line and the meters' title give way: the dial, the hint and the meters must all be in view.
+    // On a short screen, or with large text, the live line and the meters' title give way: the dial, the hint and the meters
+    // are what a phone pressed on a machine has to show, because it cannot be scrolled.
     val isCompact = LocalConfiguration.current.screenHeightDp < ROOMY_SCREEN_HEIGHT_DP
+    val showExtras = !isCompact && !isLarge
     Text(
         Ui.t(lang, "Recording. Hold steady.", "रिकॉर्डिंग हो रही है। स्थिर रखें।"),
         style = MaterialTheme.typography.headlineSmall,
@@ -295,8 +296,8 @@ private fun Recording(phase: CheckPhase.Recording, lang: Language, showHint: Boo
     )
     if (!isLarge) HintSlot(showHint, lang, isCompact)
     RecordingDial(phase, seconds, totalSeconds, lang, isCompact)
-    if (!isCompact) LiveLine(phase.vibration, seconds)
-    LiveMeters(phase, lang, showTitle = !isCompact)
+    if (showExtras) LiveLine(phase.vibration, seconds)
+    LiveMeters(phase, lang, showTitle = showExtras, showCaption = !isCompact)
     Text(
         Ui.t(lang, "Keep this screen open. Recording stops if you leave the app.", "यह स्क्रीन खुली रखें। ऐप छोड़ने पर रिकॉर्डिंग रुक जाती है।"),
         style = MaterialTheme.typography.bodySmall,
@@ -305,24 +306,25 @@ private fun Recording(phase: CheckPhase.Recording, lang: Language, showHint: Boo
 }
 
 /** At least this tall on a roomy screen, so the tip and the hint take the same room and nothing below moves. */
-private val HINT_SLOT_HEIGHT = 92.dp
-private val HINT_SLOT_HEIGHT_COMPACT = 72.dp
+private val HINT_SLOT_HEIGHT = 100.dp
+private val HINT_SLOT_HEIGHT_COMPACT = 76.dp
 
 /** Screens shorter than this (dp) get the compact slot: the recording screen has to fit without scrolling. */
 private const val ROOMY_SCREEN_HEIGHT_DP = 700
 
 @Composable
 private fun HintSlot(showHint: Boolean, lang: Language, isCompact: Boolean) {
-    Box(Modifier.fillMaxWidth().heightIn(min = if (isCompact) HINT_SLOT_HEIGHT_COMPACT else HINT_SLOT_HEIGHT)) {
-        if (showHint) QuietHintCard(lang) else PlacementTip(lang)
-    }
+    // The tip and the hint are both at least this tall, so the dial does not move when one becomes the other (a long Hindi hint
+    // can be taller still, and then it does).
+    val slot = Modifier.fillMaxWidth().heightIn(min = if (isCompact) HINT_SLOT_HEIGHT_COMPACT else HINT_SLOT_HEIGHT)
+    if (showHint) QuietHintCard(lang, slot) else PlacementTip(lang, slot)
 }
 
 /** What to do while recording: a plain tip, not a live region, so a screen reader is not interrupted by it. */
 @Composable
-private fun PlacementTip(lang: Language) {
+private fun PlacementTip(lang: Language, modifier: Modifier = Modifier) {
     Row(
-        Modifier.fillMaxWidth().fillMaxHeight().border(Dimens.cardEdge, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small).padding(12.dp),
+        modifier.border(Dimens.cardEdge, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -367,7 +369,7 @@ private fun RecordingDial(phase: CheckPhase.Recording, seconds: Int, totalSecond
 }
 
 private const val DIAL_HEIGHT_FRACTION = 0.17f
-private val COMPACT_DIAL = 120.dp
+private val COMPACT_DIAL = 108.dp
 private val MIN_DIAL = 128.dp
 private val MAX_DIAL = 144.dp
 
@@ -418,7 +420,7 @@ internal fun MilestoneAnnouncement(seconds: Int, totalSeconds: Int, lang: Langua
 }
 
 @Composable
-private fun LiveMeters(phase: CheckPhase.Recording, lang: Language, showTitle: Boolean) {
+private fun LiveMeters(phase: CheckPhase.Recording, lang: Language, showTitle: Boolean, showCaption: Boolean) {
     KCard {
         if (showTitle) {
             Text(
@@ -427,7 +429,7 @@ private fun LiveMeters(phase: CheckPhase.Recording, lang: Language, showTitle: B
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        MeterRow(Ui.t(lang, "Vibration", "कंपन"), phase.vibration, lang, enoughFrom = QUIET_VIBRATION_LEVEL)
+        MeterRow(Ui.t(lang, "Vibration", "कंपन"), phase.vibration, lang, enoughFrom = QUIET_VIBRATION_LEVEL, showCaption = showCaption)
         // Sound has no tick and no word: LiveLevel scales it logarithmically between a quiet room and a loud
         // workshop, and no level on that scale means "enough sound" for every machine. Range semantics only.
         MeterRow(Ui.t(lang, "Sound", "आवाज़"), phase.sound, lang)
@@ -440,7 +442,7 @@ private fun LiveMeters(phase: CheckPhase.Recording, lang: Language, showTitle: B
  * never how the machine is. It is spoken through the state description ("62 percent, Enough"), so its own text is hidden.
  */
 @Composable
-private fun MeterRow(label: String, level: Float, lang: Language, enoughFrom: Float? = null) {
+private fun MeterRow(label: String, level: Float, lang: Language, enoughFrom: Float? = null, showCaption: Boolean = true) {
     val percent = (level.coerceIn(0f, 1f) * PERCENT_SCALE).roundToInt()
     val percentText = Ui.t(lang, "$percent percent", "$percent प्रतिशत")
     val isEnough = enoughFrom != null && level >= enoughFrom
@@ -451,7 +453,8 @@ private fun MeterRow(label: String, level: Float, lang: Language, enoughFrom: Fl
             if (word != null) MeterWord(isEnough, word, Modifier.clearAndSetSemantics {})
         }
         LevelMeter(level, markAt = enoughFrom, stateDescription = word?.let { "$percentText, $it" })
-        if (enoughFrom != null) EnoughCaption(enoughFrom, lang)
+        // On a short screen the caption under the tick gives way: the word beside the label ("Too quiet", "Enough") says the same.
+        if (enoughFrom != null && showCaption) EnoughCaption(enoughFrom, lang)
     }
 }
 
@@ -470,11 +473,11 @@ private fun EnoughCaption(enoughFrom: Float, lang: Language) {
 }
 
 @Composable
-private fun QuietHintCard(lang: Language) {
+private fun QuietHintCard(lang: Language, modifier: Modifier = Modifier) {
     // A hint, not an error and not a status: plain ink on an inset with a heavy edge, never the amber of "a little different".
     val ink = MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceVariant)

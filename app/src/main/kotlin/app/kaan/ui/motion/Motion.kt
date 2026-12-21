@@ -66,12 +66,6 @@ object Motion {
 
     /** A bar fills over this long. */
     const val BAR_MS = 500
-
-    /** A status changes colour and tint over this long (its shape swaps in [EXIT_MS]). */
-    const val MORPH_MS = 250
-
-    /** The one pulse when the machine has learned its normal: a single breath of the ink dot, no confetti, no score. */
-    const val PULSE_MS = 900
 }
 
 /**

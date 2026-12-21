@@ -23,7 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import app.kaan.ui.components.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -87,7 +87,7 @@ private val CARD_PRINT_WIDTH = 124.dp
 private val CARD_PRINT_HEIGHT = 50.dp
 private val SAMPLE_BORDER_WIDTH = 2.dp
 private val CHOICE_TICK_SIZE = 16.dp
-private val CHOICE_TICK_INSET = 4.dp
+private val CHOICE_TICK_INSET = 8.dp
 private val CHOICE_LABEL_PADDING = 8.dp
 private val STEP_CIRCLE_MIN_SIZE = 40.dp
 
@@ -431,7 +431,7 @@ private fun MachineStateRow(machine: Machine, lang: Language, status: CheckStatu
             modifier = Modifier.weight(1f),
         )
         if (shape != null) {
-            VoicePrint(shape, status, Modifier.size(CARD_PRINT_WIDTH, CARD_PRINT_HEIGHT).clearAndSetSemantics {})
+            VoicePrint(shape, status, Modifier.size(CARD_PRINT_WIDTH, CARD_PRINT_HEIGHT).clearAndSetSemantics {}, animate = false)
         }
     }
 }

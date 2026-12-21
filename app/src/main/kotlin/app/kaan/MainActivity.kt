@@ -1,5 +1,6 @@
 package app.kaan
 
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -26,7 +27,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import app.kaan.ui.components.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -73,8 +74,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Draw behind the system bars on every Android version (Android 15 forces it), with bar icons that follow light and dark mode.
-        enableEdgeToEdge()
+        // Draw behind the system bars on every Android version (Android 15 forces it). The look is known before the first frame
+        // (the choice is saved on the phone), so the window and the bar icons are right at once and an owner who chose Dark
+        // does not see a light flash first.
+        val systemIsDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        applyLook(controller.themeChoice.isDark(systemIsDark))
         setContent {
             val c = controller
             // Light unless the user chose otherwise (Appearance in the menu); "Phone setting" follows the system.
@@ -113,12 +117,17 @@ class MainActivity : ComponentActivity() {
 private fun SystemBarsFollow(isDark: Boolean) {
     val activity = LocalContext.current as ComponentActivity
     DisposableEffect(isDark) {
-        val statusBar = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT, detectDarkMode = { isDark })
-        val navigationBar = SystemBarStyle.auto(NAV_SCRIM_LIGHT, NAV_SCRIM_DARK, detectDarkMode = { isDark })
-        activity.enableEdgeToEdge(statusBarStyle = statusBar, navigationBarStyle = navigationBar)
-        activity.window.setBackgroundDrawable(ColorDrawable(KaanTheme.windowColor(isDark)))
+        activity.applyLook(isDark)
         onDispose {}
     }
+}
+
+/** The system-bar icons (dark on paper, light on ink) and the window colour behind the app, for the look in use. */
+private fun ComponentActivity.applyLook(isDark: Boolean) {
+    val statusBar = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT, detectDarkMode = { isDark })
+    val navigationBar = SystemBarStyle.auto(NAV_SCRIM_LIGHT, NAV_SCRIM_DARK, detectDarkMode = { isDark })
+    enableEdgeToEdge(statusBarStyle = statusBar, navigationBarStyle = navigationBar)
+    window.setBackgroundDrawable(ColorDrawable(KaanTheme.windowColor(isDark)))
 }
 
 @Composable

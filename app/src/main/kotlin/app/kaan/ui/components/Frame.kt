@@ -22,15 +22,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -50,11 +46,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -73,8 +67,8 @@ import app.kaan.ui.motion.Motion
 import app.kaan.ui.motion.motionSpec
 import app.kaan.ui.paneTitled
 import app.kaan.ui.theme.Dimens
+import app.kaan.ui.theme.KaanFonts
 import app.kaan.ui.theme.forScript
-import kotlin.math.abs
 
 /**
  * At this text scale or above the language switch moves to its own row so the title gets the full width.
@@ -272,7 +266,8 @@ private fun TitleRow(
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = if (isLargeText) TITLE_MAX_LINES_LARGE_TEXT else TITLE_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 8.dp).asHeading(),
+            // A little more air after the back button, so the title does not crowd its outline.
+            modifier = Modifier.weight(1f).padding(start = if (onBack != null) 12.dp else 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).asHeading(),
         )
         if (inlineToggle != null) LanguageToggle(lang, inlineToggle)
         if (menu.isNotEmpty()) OverflowMenu(menu, lang)
@@ -345,9 +340,7 @@ fun LanguageToggle(lang: Language, onToggle: () -> Unit) {
         LANGUAGE_OPTIONS.forEachIndexed { index, option ->
             LanguageHalf(
                 option = option,
-                index = index,
                 selected = index == selectedIndex,
-                slide = slide,
                 onMeasured = { bounds ->
                     if (halves[index] != bounds) halves = halves.mapIndexed { i, old -> if (i == index) bounds else old }
                 },
@@ -380,9 +373,7 @@ private fun DrawScope.drawLanguagePill(halves: List<Rect>, position: Float, fill
 @Composable
 private fun LanguageHalf(
     option: LanguageOption,
-    index: Int,
     selected: Boolean,
-    slide: State<Float>,
     onMeasured: (Rect) -> Unit,
     onSelect: () -> Unit,
 ) {
@@ -397,7 +388,10 @@ private fun LanguageHalf(
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(option.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+        // Each label is set in its own language's face whatever the screen is in: "EN" would otherwise fall back to the
+        // phone's font in Hindi mode, and "हिन्दी" in English mode.
+        val face = if (option.value == Language.HI) KaanFonts.devanagari else KaanFonts.latin
+        Text(option.label, style = MaterialTheme.typography.labelMedium.copy(fontFamily = face), color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
