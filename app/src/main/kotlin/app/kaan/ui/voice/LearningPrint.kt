@@ -155,7 +155,6 @@ private fun DrawScope.drawLearning(ridges: List<Ridge>, done: Int, total: Int, i
             ),
         )
     }
-    if (isReady && mean != null) drawBand(ridges, scale, base(slots - 1), amp, vibWidth, gap, usable, c)
 
     // The recorded lines, first at the top; each hides what is behind it, so the stack reads as ridges.
     ridges.forEachIndexed { i, r ->
@@ -186,6 +185,9 @@ private fun DrawScope.drawLearning(ridges: List<Ridge>, done: Int, total: Int, i
             }
         }
     }
+    // The usual band is drawn over the lines, not behind them: each line hides everything under it, and the band is what the
+    // finished lines add up to, so it has to be seen on top of the last one.
+    if (isReady && mean != null) drawBand(ridges, scale, base(slots - 1), amp, vibWidth, gap, usable, c)
 }
 
 private fun meanRidge(ridges: List<Ridge>): Ridge? {

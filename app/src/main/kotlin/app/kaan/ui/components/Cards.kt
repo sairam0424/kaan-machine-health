@@ -173,7 +173,8 @@ fun StatusHero(
     ) {
         HeroWord(status, lang, p.onContainer, isStacked, reveal)
         Explainer.statusQualifier(status, lang)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = p.onContainer) }
-        if (voice != null) HeroPrint(voice, status, lang, p, animate = reveal)
+        // "No machine signal" has nothing to compare: an empty frame and a key for a band and a line that are not there would only confuse.
+        if (voice != null && status != CheckStatus.SIGNAL_LOST) HeroPrint(voice, status, lang, p, animate = reveal)
         if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = p.onContainer)
     }
 }
