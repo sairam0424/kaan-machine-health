@@ -136,7 +136,7 @@ private fun HowToDelete(lang: Language) {
  */
 @Composable
 private fun FontCredits(lang: Language) {
-    SectionTitle(Ui.t(lang, "Typefaces", "अक्षर"), modifier = Modifier.asHeading())
+    SectionTitle(Ui.t(lang, "Typefaces", "फ़ॉन्ट"), modifier = Modifier.asHeading())
     BodyCard(
         Ui.t(lang, "English is set in Atkinson Hyperlegible Next. Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors.",
             "अंग्रेज़ी Atkinson Hyperlegible Next में है। Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors."),

@@ -221,7 +221,7 @@ private fun PrintKey(lang: Language, p: StatusPalette, status: CheckStatus) {
                 drawRect(edge, style = Stroke(1.5.dp.toPx()))
             }
         }
-        KeyItem(Ui.t(lang, "latest check", "ताज़ा जाँच"), p.onContainer) {
+        KeyItem(Ui.t(lang, "latest check", "सबसे नई जाँच"), p.onContainer) {
             Canvas(Modifier.size(LEGEND_SWATCH_WIDTH, 10.dp)) {
                 drawLine(lineColor, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
             }

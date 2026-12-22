@@ -85,5 +85,5 @@ private const val SAMPLE_PX = 3f
 internal fun newestPointWord(thenMs: Long, nowMs: Long, zone: ZoneId, lang: Language): String {
     val then = Instant.ofEpochMilli(thenMs).atZone(zone).toLocalDate()
     val now = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-    return if (then == now) Ui.t(lang, "Today", "आज") else Ui.t(lang, "Latest", "नवीनतम")
+    return if (then == now) Ui.t(lang, "Today", "आज") else Ui.t(lang, "Latest", "सबसे नई")
 }

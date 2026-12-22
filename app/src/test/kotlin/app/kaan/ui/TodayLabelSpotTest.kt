@@ -108,7 +108,7 @@ class TodayLabelSpotTest {
         assertEquals("Today", newestPointWord(ms(21, 11, 0), now, ist, Language.EN))
         assertEquals("आज", newestPointWord(ms(21, 11, 0), now, ist, Language.HI))
         assertEquals("Latest", newestPointWord(ms(14, 12, 4), now, ist, Language.EN))
-        assertEquals("नवीनतम", newestPointWord(ms(14, 12, 4), now, ist, Language.HI))
+        assertEquals("सबसे नई", newestPointWord(ms(14, 12, 4), now, ist, Language.HI))
     }
 
     @Test

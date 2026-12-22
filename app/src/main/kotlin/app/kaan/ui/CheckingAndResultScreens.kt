@@ -336,7 +336,7 @@ private fun PlacementTip(lang: Language, modifier: Modifier = Modifier) {
     ) {
         InfoGlyph()
         Text(
-            Ui.t(lang, "Keep the phone pressed flat on the machine's body.", "फ़ोन को मशीन के ऊपर सपाट दबाकर रखें।"),
+            Ui.t(lang, "Keep the phone pressed flat on the machine's body.", "फ़ोन को मशीन की बॉडी पर सपाट दबाकर रखें।"),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -430,7 +430,7 @@ private fun LiveMeters(phase: CheckPhase.Recording, lang: Language, showTitle: B
     KCard {
         if (showTitle) {
             Text(
-                Ui.t(lang, "What Kaan feels and hears now", "Kaan अभी क्या महसूस और सुन रहा है"),
+                Ui.t(lang, "What Kaan feels and hears now", "Kaan क्या महसूस कर रहा है और क्या सुन रहा है"),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
