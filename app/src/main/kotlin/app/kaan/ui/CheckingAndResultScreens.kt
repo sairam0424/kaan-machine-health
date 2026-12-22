@@ -288,22 +288,28 @@ private fun Recording(phase: CheckPhase.Recording, lang: Language, showHint: Boo
     // are what a phone pressed on a machine has to show, because it cannot be scrolled.
     val isCompact = LocalConfiguration.current.screenHeightDp < ROOMY_SCREEN_HEIGHT_DP
     val showExtras = !isCompact && !isLarge
-    Text(
-        Ui.t(lang, "Recording. Hold steady.", "रिकॉर्डिंग हो रही है। स्थिर रखें।"),
-        style = MaterialTheme.typography.headlineSmall,
-        color = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.asAnnouncedHeading(),
-    )
-    if (!isLarge) HintSlot(showHint, lang, isCompact)
-    RecordingDial(phase, seconds, totalSeconds, lang, isCompact)
-    if (showExtras) LiveLine(phase.vibration, seconds)
-    LiveMeters(phase, lang, showTitle = showExtras, showCaption = !isCompact)
-    Text(
-        Ui.t(lang, "Keep this screen open. Recording stops if you leave the app.", "यह स्क्रीन खुली रखें। ऐप छोड़ने पर रिकॉर्डिंग रुक जाती है।"),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    // A short screen also gets tighter gaps between the parts, so both meters clear the fade above the pinned bar.
+    Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) COMPACT_GAP else Dimens.gap)) {
+        Text(
+            Ui.t(lang, "Recording. Hold steady.", "रिकॉर्डिंग हो रही है। स्थिर रखें।"),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.asAnnouncedHeading(),
+        )
+        if (!isLarge) HintSlot(showHint, lang, isCompact)
+        RecordingDial(phase, seconds, totalSeconds, lang, isCompact)
+        if (showExtras) LiveLine(phase.vibration, seconds)
+        LiveMeters(phase, lang, showTitle = showExtras, showCaption = !isCompact)
+        Text(
+            Ui.t(lang, "Keep this screen open. Recording stops if you leave the app.", "यह स्क्रीन खुली रखें। ऐप छोड़ने पर रिकॉर्डिंग रुक जाती है।"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
+
+/** The space between the parts of the recording screen on a short screen (the roomy screens use the theme's gap). */
+private val COMPACT_GAP = 6.dp
 
 /** At least this tall on a roomy screen, so the tip and the hint take the same room and nothing below moves. */
 private val HINT_SLOT_HEIGHT = 100.dp
@@ -369,7 +375,7 @@ private fun RecordingDial(phase: CheckPhase.Recording, seconds: Int, totalSecond
 }
 
 private const val DIAL_HEIGHT_FRACTION = 0.17f
-private val COMPACT_DIAL = 92.dp
+private val COMPACT_DIAL = 84.dp
 private val MIN_DIAL = 128.dp
 private val MAX_DIAL = 144.dp
 

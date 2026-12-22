@@ -118,6 +118,34 @@ class DesignSemanticsTest {
         }
     }
 
+    /**
+     * The test above measures to the top of the Cancel button. The body really ends at the pinned bar's top edge, which is
+     * the bar's 12 dp inner padding higher, and it fades over its last 14 dp (Frame.kt). A meter has to clear both to be read
+     * at full strength, so this measures to the top of the fade.
+     */
+    private fun assertMetersClearTheFade(cancelLabel: String) {
+        val meters = rule.onAllNodes(hasRange)
+        meters.assertCountEquals(2)
+        val cancelTop = rule.onNodeWithText(cancelLabel).getUnclippedBoundsInRoot().top
+        val fadeTop = cancelTop - 12.dp - 14.dp
+        for (i in 0..1) {
+            val bottom = meters[i].getUnclippedBoundsInRoot().bottom
+            assertTrue("meter $i ends at $bottom, inside the fade that starts at $fadeTop", bottom <= fadeTop)
+        }
+    }
+
+    @Test
+    fun onASmallPhoneBothMetersClearThePinnedBarsFadeAtNormalText() {
+        checkScreenOnASmallPhone(1.0f, Language.EN, quiet)
+        assertMetersClearTheFade("Cancel")
+    }
+
+    @Test
+    fun onASmallPhoneBothMetersClearThePinnedBarsFadeInHindiToo() {
+        checkScreenOnASmallPhone(1.0f, Language.HI, quiet)
+        assertMetersClearTheFade("रद्द करें")
+    }
+
     @Test
     fun onASmallPhoneAtTextSizeOnePointThreeTheVibrationMeterAndCancelStayInView() {
         checkScreenOnASmallPhone(1.3f, Language.EN, quiet)
