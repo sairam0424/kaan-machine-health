@@ -17,8 +17,8 @@ android {
         // 2019 Realme 3 Pro may still run Android 9 or 10.
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.5.1"
+        versionCode = 6
+        versionName = "0.6.0"
         // Only the instrumented accessibility tests under src/androidTest use this; the shipped app does not.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
