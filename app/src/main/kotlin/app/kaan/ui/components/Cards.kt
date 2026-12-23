@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -203,12 +204,13 @@ private fun HeroPrint(voice: VoiceShape, status: CheckStatus, lang: Language, p:
 
 /** "usual" with its hatched swatch and "latest check" with its line, drawn in the same colours as the print. */
 @Composable
-private fun PrintKey(lang: Language, p: StatusPalette, status: CheckStatus) {
+internal fun PrintKey(lang: Language, p: StatusPalette, status: CheckStatus) {
     val hatch = MaterialTheme.colorScheme.outlineVariant
     // The key shows the line as the print draws it: a normal check is ink, a change is in its status colour.
     val lineColor = if (status == CheckStatus.NORMAL) MaterialTheme.colorScheme.onSurface else p.line
     val edge = KaanTheme.colors.ink3
-    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Wraps: at large text the three items do not fit one line, and a Row squeezed the last one to nothing.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         KeyItem(Ui.t(lang, "usual", "सामान्य"), p.onContainer) {
             Canvas(Modifier.size(LEGEND_SWATCH_WIDTH, 10.dp)) {
                 clipRect {

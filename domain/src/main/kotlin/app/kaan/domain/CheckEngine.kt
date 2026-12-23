@@ -192,7 +192,7 @@ object CheckEngine {
             awaitingConfirmation = shown.awaitingConfirmation,
             evidence = EvidenceStrength.levelOf(shown.status, vibDrift.status != DriftStatus.NORMAL, soundDrift.status != DriftStatus.NORMAL, flat, repeated),
         )
-        return CheckOutcome.Scored(machine.copy(checks = machine.checks + record), record, vibDrift, soundDrift)
+        return CheckOutcome.Scored(machine.withCheck(record), record, vibDrift, soundDrift)
     }
 
     /** Rebuilds the exact analysis settings a machine's baseline was recorded with. */

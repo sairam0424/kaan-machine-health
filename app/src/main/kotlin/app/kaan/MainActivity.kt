@@ -75,8 +75,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Draw behind the system bars on every Android version (Android 15 forces it). The look is known before the first frame
-        // (the choice is saved on the phone), so the window and the bar icons are right at once and an owner who chose Dark
-        // does not see a light flash first.
+        // (the choice is saved on the phone), so the app's own window and bar icons are right from that frame. The system's
+        // starting window is drawn before this runs, from the XML theme, so with Dark chosen it can still show light paper briefly.
         val systemIsDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         applyLook(controller.themeChoice.isDark(systemIsDark))
         setContent {

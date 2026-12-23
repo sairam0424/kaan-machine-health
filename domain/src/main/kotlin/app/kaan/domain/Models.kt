@@ -110,12 +110,23 @@ data class Machine(
      * How many checks the history held when the current normal was started: the checks before that index were scored against
      * an older, discarded normal. Set the moment the normal is forgotten and again at every baseline check. It is a position,
      * not a time, so a phone clock that is set back cannot hide new checks or revive old ones. -1 for machines saved before
-     * this existed: they fall back to comparing check times with [baselineSinceEpochMs].
+     * this existed: they fall back to comparing check times with [baselineSinceEpochMs] (see [withCheck]).
      */
     val historyBeforeBaseline: Int = -1,
 ) {
     /** Forget the learned normal (history is kept) so the machine can be taught again, for example after a repair. */
     fun withoutBaseline(): Machine = copy(vibration = null, sound = null, historyBeforeBaseline = checks.size)
+
+    /**
+     * The machine with [record] added at the end of its history. A file with no [historyBeforeBaseline] judges checks by time,
+     * so a check made with the phone clock set back before the learning time would be hidden: such a file gets its position
+     * here, at the moment it would matter.
+     */
+    fun withCheck(record: CheckRecord): Machine {
+        val added = copy(checks = checks + record)
+        val isHidden = historyBeforeBaseline < 0 && record.atEpochMs < baselineSinceEpochMs
+        return if (isHidden) added.copy(historyBeforeBaseline = checks.size - currentChecks.size) else added
+    }
 
     /** Number of accepted baseline checks (the smaller of the two channels). */
     val baselineChecks: Int get() = minOf(vibration?.checks ?: 0, sound?.checks ?: 0)
@@ -128,10 +139,11 @@ data class Machine(
      * home line, the cards, the trend, the shared record) reads this, and only the History list shows all of [checks].
      */
     val currentChecks: List<CheckRecord>
-        get() = if (historyBeforeBaseline >= 0) {
-            checks.drop(historyBeforeBaseline)
-        } else {
-            checks.filter { it.atEpochMs >= baselineSinceEpochMs }
+        get() = when {
+            historyBeforeBaseline >= 0 -> checks.drop(historyBeforeBaseline)
+            // An older file with no normal at all (reset in the older app, not yet taught again) has no current answer.
+            vibration == null && sound == null -> emptyList()
+            else -> checks.filter { it.atEpochMs >= baselineSinceEpochMs }
         }
 
     /** The machine's latest check against the current normal, or null when none has been scored since it was learned. */

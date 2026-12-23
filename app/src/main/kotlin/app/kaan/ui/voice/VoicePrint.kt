@@ -90,7 +90,7 @@ private fun geometryOf(shape: VoiceShape, width: Float, height: Float, density: 
     val baseY = height - BASE_PAD.value * density
     val usableHeight = height - (BASE_PAD.value + TOP_PAD.value) * density
     // A thumbnail needs a thicker band than the large picture, or the line lies over all of it and the band reads as a shadow.
-    val minHalf = if (small) SMALL_MIN_HALF_LEVEL else VoiceShape.MIN_HALF_LEVEL
+    val minHalf = shape.drawnMinHalf(if (small) SMALL_MIN_HALF_LEVEL else VoiceShape.MIN_HALF_LEVEL)
     val amp = usableHeight / max(shape.peak(minHalf), MIN_PEAK).toFloat()
     val total = shape.segments.sumOf { it.size }
     // A little air at each side, so the first and last point never touch the frame the picture sits in.

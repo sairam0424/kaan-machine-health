@@ -82,4 +82,23 @@ class CurrentCheckTest {
         assertEquals(CheckStatus.CHANGED, HomeSummary.worstFlagged(listOf(stillFlagged, changed)), "changed outranks to watch")
         assertNull(HomeSummary.worstFlagged(listOf(example)), "the example machine is never counted")
     }
+
+    /** What 0.5.1 wrote after "Learn normal again" with no new normal check yet: no normal, the old learning time, no position. */
+    @Test
+    fun aMachineResetByTheOlderAppAndNotYetRelearnedHasNoCurrentAnswer() {
+        val old = machine(listOf(flagged(200L)), baselineSince = 100L)
+        val reset = old.copy(vibration = null, sound = null, historyBeforeBaseline = -1)
+        assertNull(reset.currentCheck)
+        assertEquals(1, reset.checks.size)
+    }
+
+    /** A file from the older app has no position. Its next check gets one, so a phone clock set back cannot hide that check. */
+    @Test
+    fun aCheckOnAnOlderFileIsCurrentEvenIfThePhoneClockWasSetBack() {
+        val old = machine(listOf(flagged(100L), flagged(600L)), baselineSince = 500L)
+        val after = old.withCheck(flagged(400L, CheckStatus.NORMAL))
+        assertEquals(400L, after.currentCheck?.atEpochMs)
+        assertEquals(listOf(600L, 400L), after.currentChecks.map { it.atEpochMs })
+        assertEquals(3, after.checks.size)
+    }
 }

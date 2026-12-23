@@ -18,7 +18,7 @@ import kotlin.math.sqrt
  * What is real and what is not. The usual range is real: it is the average and spread of the machine's own normal
  * checks, band by band. A saved check, though, keeps only the bands that changed most (up to two per channel), not
  * its whole spectrum. So the latest line is the usual shape with those recorded changes applied; every other band
- * follows the usual. The picture shows what Kaan recorded, nothing it did not measure.
+ * follows the usual. So the line shows the recorded changes, not the whole of the latest measurement.
  */
 
 /** One sensor's bands, left to right (low frequency to high), in dB. */
@@ -74,6 +74,12 @@ class VoiceShape(val segments: List<VoiceSegment>) {
      */
     fun halfLevel(halfDb: Double, minHalf: Double = MIN_HALF_LEVEL): Double = max(halfDb / rangeDb, minHalf)
 
+    /**
+     * The minimum to draw the band with: [wanted] (a share of the picture), but never more than [MAX_MIN_HALF_DB]. On a tall
+     * picture a share alone would draw the usual range so wide that a change Kaan reports could sit inside it.
+     */
+    fun drawnMinHalf(wanted: Double): Double = min(wanted, MAX_MIN_HALF_DB / rangeDb)
+
     /** The tallest [level] anything in the picture reaches, so the drawing can scale it to fit without clipping. */
     val peakLevel: Double
         get() = peak(MIN_HALF_LEVEL)
@@ -92,6 +98,9 @@ class VoiceShape(val segments: List<VoiceSegment>) {
 
         /** The thinnest the drawn band may be (half of it, as a share of the picture). */
         const val MIN_HALF_LEVEL = 0.07
+
+        /** That minimum never stands for more than this many dB on each side: below the 4 dB a reported change starts at. */
+        const val MAX_MIN_HALF_DB = 3.0
     }
 }
 

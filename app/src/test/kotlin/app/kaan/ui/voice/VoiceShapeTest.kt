@@ -111,4 +111,24 @@ class VoiceShapeTest {
             assertTrue(abs(ridge.vibration[0] - machine.vibration!!.vectors[k][0]) < 1e-12)
         }
     }
+
+    /** A machine whose two sensors sit far apart makes a tall picture; the band's drawn minimum must not grow with it. */
+    @Test
+    fun theDrawnMinimumNeverHidesAChangeBigEnoughToBeFlagged() {
+        val usual = DoubleArray(8) { -40.0 - 7.0 * it }
+        val half = DoubleArray(8) { VoiceShape.MIN_HALF_DB }
+        val tall = VoiceShape(listOf(VoiceSegment(Channel.VIBRATION, usual, half, null)))
+        assertTrue(tall.rangeDb > 45.0, "the fixture must be a tall picture")
+        val drawnDb = tall.halfLevel(half[0], tall.drawnMinHalf(0.1)) * tall.rangeDb
+        // Kaan first reports a change at about 4 dB in every band, so the usual band must be drawn thinner than that.
+        assertTrue(drawnDb < 4.0, "the band is drawn +/- $drawnDb dB thick")
+    }
+
+    @Test
+    fun aShortPictureKeepsTheThickerMinimumItAskedFor() {
+        val flat = DoubleArray(8) { -60.0 }
+        val half = DoubleArray(8) { VoiceShape.MIN_HALF_DB }
+        val short = VoiceShape(listOf(VoiceSegment(Channel.VIBRATION, flat, half, null)))
+        assertEquals(0.1, short.drawnMinHalf(0.1), 1e-12)
+    }
 }

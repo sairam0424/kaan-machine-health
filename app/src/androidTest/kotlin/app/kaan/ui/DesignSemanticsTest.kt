@@ -1,5 +1,9 @@
 package app.kaan.ui
 
+import app.kaan.ui.theme.statusPalette
+import app.kaan.ui.components.PrintKey
+import app.kaan.domain.CheckStatus
+import androidx.compose.foundation.layout.width
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -166,4 +170,28 @@ class DesignSemanticsTest {
         rule.onNodeWithText("Very little vibration so far", substring = true)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
+
+    /** 292 dp is what a 360 dp phone leaves inside the result card. At double text size the three key items cannot share a line. */
+    private fun printKeyOnANarrowCardAtDoubleText(lang: Language) {
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 2.0f)) {
+                KaanTheme(language = lang) {
+                    Box(Modifier.width(292.dp)) { PrintKey(lang, statusPalette(CheckStatus.CHANGED), CheckStatus.CHANGED) }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theVoicePrintKeyKeepsEveryLabelReadableAtDoubleText() {
+        printKeyOnANarrowCardAtDoubleText(Language.EN)
+        for (label in listOf("usual", "latest check", "where it differs")) {
+            val bounds = rule.onNodeWithText(label).getUnclippedBoundsInRoot()
+            val width = bounds.right - bounds.left
+            assertTrue("\"$label\" is only $width wide", width >= 60.dp)
+            assertTrue("\"$label\" ends at ${bounds.right}, outside the card", bounds.right <= 292.dp)
+        }
+    }
 }
+
