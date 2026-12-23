@@ -16,7 +16,7 @@
 Kaan 0.6.0 is a prototype for Android phones. You install it from a signed APK on the GitHub release page. It has not been tried on a real running machine yet (see [section 3a](#3a-what-exists-today)).
 
 - **Release page:** https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.6.0 (version name 0.6.0, version code 6, published 23 Dec 2026). The earlier release v0.5.1 (version code 5, the previous look) stays available at https://github.com/sairam0424/kaan-machine-health/releases/tag/v0.5.1.
-- **File:** `app-release.apk`, @@SIZE@@ bytes: https://github.com/sairam0424/kaan-machine-health/releases/download/v0.6.0/app-release.apk. The release also carries `kaan-0.6.0-sha256.txt`.
+- **File:** `app-release.apk`, 1,672,777 bytes: https://github.com/sairam0424/kaan-machine-health/releases/download/v0.6.0/app-release.apk. The release also carries `kaan-0.6.0-sha256.txt`.
 - **Needs:** Android 8.0 (API 26) or newer, with an accelerometer and a microphone. A phone whose vibration sensor delivers less than about 95 Hz, or whose microphone records at less than 32 kHz, is told it is too slow for Kaan and cannot check machines.
 - **No account, no internet:** there is nothing to sign up for, and the app does not ask for the internet permission, so it cannot upload anything on its own (you can still share a check record as text yourself).
 - **Permissions, three that matter to you (and no internet):** the microphone, asked the first time a check (or a Field recording) is started, not when the app opens; high-rate sensors, a normal permission granted at install, without which Android 12 and newer limits the accelerometer to 200 Hz; and vibration, for the short buzz when a check starts and ends. The signed app also holds one internal permission of its own name (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, added by an AndroidX library), which only this app can use.
@@ -27,7 +27,7 @@ Kaan 0.6.0 is a prototype for Android phones. You install it from a signed APK o
 The SHA-256 of the 0.6.0 `app-release.apk` is:
 
 ```
-@@SHA@@
+5c85d4c3da3bdabd9e1344a99635f184d4a6073dc71ba6e8d19bdf165ef5dbfb
 ```
 
 (The files of earlier releases have their own SHA-256, given in the [CHANGELOG](CHANGELOG.md).)
@@ -54,23 +54,24 @@ cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f
 
 1. Download `app-release.apk` on the phone, or copy it over from a computer.
 2. Open it. Android may ask you to allow installs from the app you opened it with (the browser or the file manager). From Android 8.0 this is a setting per app, and you can turn it off again afterwards.
-3. If an earlier release is already installed, install over it and do not uninstall first. All releases use the same signing certificate and 0.6.0 has the highest version code (6), so Android treats it as an update and the machines saved on the phone are kept. 0.6.0 adds one value to a saved machine (where the history of its current normal starts); files saved by earlier versions load as they are. We checked the upgrade from 0.5.1 to 0.6.0 on an emulator, and the saved machine was kept; the upgrades from 0.4.0 to 0.5.0 and from 0.5.0 to 0.5.1 were checked the same way. A direct upgrade from 0.3.0, and any upgrade on a real phone, were not checked (the phone used for the smoke test had a debug build, which Android cannot update, so 0.5.1 was installed fresh there). A unit test covers loading a check record saved before the repeat rule existed. Uninstalling deletes the saved machines: they live only on the phone and backup is switched off.
+3. If an earlier release is already installed, install over it and do not uninstall first. All releases use the same signing certificate and 0.6.0 has the highest version code (6), so Android treats it as an update and the machines saved on the phone are kept. 0.6.0 adds one value to a saved machine (where the history of its current normal starts); files saved by earlier versions load as they are. We checked the upgrade from 0.5.1 to 0.6.0 on an emulator, and saved machines and their history were kept; the upgrades from 0.4.0 to 0.5.0 and from 0.5.0 to 0.5.1 were checked the same way. A direct upgrade from 0.3.0, and any upgrade on a real phone, were not checked (the phone used for the smoke test had a debug build, which Android cannot update, so 0.5.1 was installed fresh there). A unit test covers loading a check record saved before the repeat rule existed. Uninstalling deletes the saved machines: they live only on the phone and backup is switched off.
 
 ## What is new in 0.6.0 (23 Dec 2026)
 
-0.6.0 changes how Kaan looks and how it reads aloud. How a check is judged has not changed since 0.5.0. The full list is in the [CHANGELOG](CHANGELOG.md).
+0.6.0 changes how Kaan looks and what it gives a screen reader. How a check is judged has not changed since 0.5.0. The full list is in the [CHANGELOG](CHANGELOG.md).
 
-- **A new look, "Ink and Signal".** Warm paper and ink, with colour kept for status. Each of the four answers has its own shape, word and colour. New typefaces for English and Hindi, and a light look first, with Dark or the phone's own setting in the home menu ([section 11a](#11a-design-of-the-app)).
-- **A picture of each result.** The machine's usual range is drawn as a hatched band with the latest check over it, on the machine cards and the result.
+- **A new look, "Ink and Signal".** Warm paper and ink, with colour kept for status. Each of the four answers has its own shape, word and colour. New typefaces for English and Hindi, and a light look first ([section 11a](#11a-design-of-the-app)). 0.5.1 followed the phone's dark mode; 0.6.0 opens in the light look until you choose Dark or the phone's setting under Appearance in the home menu.
+- **A picture of each result.** On the machine cards and the result, the machine's usual range is a hatched band, with the changes Kaan recorded for the latest check drawn over it. After a Normal check the line is just the machine's average.
 - **A clearer check screen and trend.** A dial with one tick per second, meters that stay in view on a small phone at normal text size, and a trend chart whose newest point says "Today" or "Latest".
-- **Accessibility and fixes.** A spoken "Last 5 seconds"; the quiet-vibration hint stays in view at larger text; a machine whose normal was learned again is no longer shown with results from the old one; Stop and Cancel behave more reliably.
+- **Accessibility and fixes.** For screen readers, a "Last 5 seconds" line during a recording (not tried with TalkBack); the quiet-vibration hint stays in view at larger text; a machine whose normal was learned again is no longer shown with results from the old one; Stop and Cancel behave more reliably.
 
 **What is not verified in 0.6.0:**
 
 - It was checked on an Android 11 emulator only. It has not been installed on a real phone.
-- No check has been recorded on a real running machine. 345 JVM tests in the signal and decision code, 29 JVM tests of the look and 31 instrumented tests on an emulator pass on the release source. Every decision value is still an initial value, not calibrated.
+- No check has been recorded on a real running machine. 345 JVM tests of the signal code, decision code and laptop tool, 29 JVM tests of the look and 31 instrumented tests on an emulator pass on the release source. Every decision value is still an initial value, not calibrated.
 - TalkBack has not been run, and the Hindi text has not been read by a native speaker.
 - With the quiet-vibration hint showing, the Sound meter is below the fold at text size 1.3x on a 360 x 640 phone.
+- Updating was tried only from 0.5.1 on an emulator, not from 0.3.0 or 0.4.0 directly and not on a real phone.
 
 ## What is new in 0.5.1 (20 Dec 2026)
 
@@ -140,7 +141,7 @@ Small machines run India's livelihoods: borewell pumps, flour and rice mills, wo
 | Android app (Kotlin, Jetpack Compose): onboarding, a sample machine, guided 30-second check with live signal meters, result with what changed, history and trend chart, share, an About and limits screen, English / Hindi, light and dark | Placement guidance and per-placement baselines (today: one baseline per machine, "use the same spot") |
 | Field recording screen to record raw field data, and a laptop tool that analyses it with the same code | PDF export |
 | Knock, voice and frozen-sensor handling: disturbed stretches are left out of the average, and a recording with more than 30% disturbed stretches or more than 2% frozen readings is refused; "Clearly different" needs a flagged check before it; an evidence line on flagged checks | A test of whether a learned audio model beats the current detector, on real recordings |
-| In 0.6.0 (0.5.1 was gated on 300 tests and had no instrumented test): 345 automated JVM tests and 29 more JVM tests of the look (all run by CI), and 31 instrumented screen-reader and layout checks run by hand (not in CI); 0.5.1 runs on an emulator and had a short smoke test on one real phone; earlier builds ran on that phone idle | Calibration and validation on real machines |
+| In 0.6.0 (0.5.1 was gated on 300 tests and had no instrumented test): 345 automated JVM tests and 29 more JVM tests of the look (all run by CI), and 31 instrumented screen-reader and layout checks run by hand (not in CI); 0.6.0 has been run on an emulator only; 0.5.1 had a short smoke test on one real phone; earlier builds ran on that phone idle | Calibration and validation on real machines |
 
 Known limits, stated plainly:
 
@@ -219,7 +220,7 @@ These choices come from published evidence we reviewed, not from assumption.
 
 Stack: Kotlin and Jetpack Compose. The signal core, domain logic and laptop tool are plain JVM modules, so the same code runs on the phone and on a laptop. (The first plan said React Native / Expo; it changed because high-rate sensing and raw audio capture are simpler and more predictable in native Android.)
 
-Releases so far, all signed with the same certificate (dates in IST): v0.3.0 (19 Dec), v0.4.0 (20 Dec, the two UI lines merged), v0.5.0 (20 Dec, robust capture: knocks and voices left out of the average, frozen-sensor and dropout refusal, a first strong change shown as "A little different" until a repeat agrees, a low, medium or strong evidence line in English and Hindi) v0.5.1 (20 Dec, a motion pass and review fixes; the judging rules are unchanged) and v0.6.0 (23 Dec, the new look and accessibility work; the judging rules are unchanged). v0.5.0 was gated on 261 JVM tests (95 core-dsp, 153 domain, 13 tools) and v0.5.1 on 300 (95 core-dsp, 192 domain, 13 tools), each with no failures; neither of those two had an automated UI test. v0.6.0 was checked with 345 and 29 JVM tests and, by hand on an emulator, 31 instrumented tests.
+Releases so far, all signed with the same certificate (dates in IST): v0.3.0 (19 Dec), v0.4.0 (20 Dec, the two UI lines merged), v0.5.0 (20 Dec, robust capture: knocks and voices left out of the average, frozen-sensor and dropout refusal, a first strong change shown as "A little different" until a repeat agrees, a low, medium or strong evidence line in English and Hindi), v0.5.1 (20 Dec, a motion pass and review fixes; the judging rules are unchanged) and v0.6.0 (23 Dec, the new look and accessibility work; the judging rules are unchanged). v0.5.0 was gated on 261 JVM tests (95 core-dsp, 153 domain, 13 tools) and v0.5.1 on 300 (95 core-dsp, 192 domain, 13 tools), each with no failures; neither of those two had an automated UI test. v0.6.0 was checked with 345 and 29 JVM tests and, by hand on an emulator, 31 instrumented tests.
 
 ## 7a. Build, test and run
 
@@ -235,7 +236,7 @@ ANDROID_SERIAL=<emulator-serial> ./gradlew :app:connectedDebugAndroidTest   # 31
 ./gradlew :tools:run --args="scatter <healthy-folders...>"   # how much healthy repeats differ
 ```
 
-**Release build.** `./gradlew :app:assembleRelease` builds the release app with R8 code shrinking and resource shrinking on (`app/build.gradle.kts`). The signing key is never read from the repository. The build signs the release only when the environment variable `KAAN_KEYSTORE_FILE` is set, and then reads the key store password, key alias and key password from `KAAN_KEYSTORE_PASSWORD`, `KAAN_KEY_ALIAS` and `KAAN_KEY_PASSWORD`. Without `KAAN_KEYSTORE_FILE` the release app is produced unsigned and cannot be installed. A phone accepts an update only if it is signed with the same certificate as the installed copy; v0.3.0, v0.4.0, v0.5.0, v0.5.1 and v0.6.0 share one (SHA-256 `cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f`). The signed v0.6.0 `app-release.apk` on the GitHub release is @@SIZE@@ bytes with SHA-256 `@@SHA@@`; a checksum file, `kaan-0.6.0-sha256.txt`, is attached to the same release.
+**Release build.** `./gradlew :app:assembleRelease` builds the release app with R8 code shrinking and resource shrinking on (`app/build.gradle.kts`). The signing key is never read from the repository. The build signs the release only when the environment variable `KAAN_KEYSTORE_FILE` is set, and then reads the key store password, key alias and key password from `KAAN_KEYSTORE_PASSWORD`, `KAAN_KEY_ALIAS` and `KAAN_KEY_PASSWORD`. Without `KAAN_KEYSTORE_FILE` the release app is produced unsigned and cannot be installed. A phone accepts an update only if it is signed with the same certificate as the installed copy; v0.3.0, v0.4.0, v0.5.0, v0.5.1 and v0.6.0 share one (SHA-256 `cd0a676b48e727d677c22d94d99d8479bc570b8d08440228245bc802cc14503f`). The signed v0.6.0 `app-release.apk` on the GitHub release is 1,672,777 bytes with SHA-256 `5c85d4c3da3bdabd9e1344a99635f184d4a6073dc71ba6e8d19bdf165ef5dbfb`; a checksum file, `kaan-0.6.0-sha256.txt`, is attached to the same release.
 
 Continuous integration (`.github/workflows/ci.yml`) runs `:core-dsp:test :domain:test :tools:test`, `:app:testDebugUnitTest` and `:app:assembleDebug` on every push to `main` and every pull request, on JDK 21; it does not build or sign a release, and it neither runs nor compiles the instrumented accessibility tests. Set `ANDROID_SERIAL` when you run those, and use an emulator: without it Gradle installs the debug app and the test app on every connected device, an existing Kaan install signed with a different key (such as the release build) blocks the install until it is uninstalled, and when the run finishes Gradle removes the debug app and the test app again, which deletes their data. The test libraries and the test host activity (`ui-test-manifest`, one empty exported activity) are debug and test dependencies only; the release app has none of them.
 
