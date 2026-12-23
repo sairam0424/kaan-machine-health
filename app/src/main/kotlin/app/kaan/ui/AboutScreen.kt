@@ -1,7 +1,7 @@
 package app.kaan.ui
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import app.kaan.ui.components.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import app.kaan.AppController
@@ -31,6 +31,7 @@ fun AboutScreen(c: AppController) {
         PrototypeStatus(lang)
         WhatIsStored(lang)
         HowToDelete(lang)
+        FontCredits(lang)
     }
 }
 
@@ -126,6 +127,23 @@ private fun HowToDelete(lang: Language) {
             "मशीन हटाने के लिए उसे खोलें और उसके मेनू में 'यह मशीन हटाएँ' चुनें।"),
         Ui.t(lang, "To delete saved recordings, open Field recording from the menu on the machine list and tap Delete all recordings.",
             "सहेजी हुई रिकॉर्डिंग हटाने के लिए मशीनों की सूची के मेनू से 'फ़ील्ड रिकॉर्डिंग' खोलें और 'Delete all recordings' (सारी रिकॉर्डिंग हटाएँ) दबाएँ।"),
+    )
+}
+
+/**
+ * The two typefaces and their licence. The SIL Open Font License asks that the copyright notice travel with the font:
+ * the full licence texts are in the app's assets (assets/licenses) and in the project, and the notice is here.
+ */
+@Composable
+private fun FontCredits(lang: Language) {
+    SectionTitle(Ui.t(lang, "Typefaces", "फ़ॉन्ट"), modifier = Modifier.asHeading())
+    BodyCard(
+        Ui.t(lang, "English is set in Atkinson Hyperlegible Next. Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors.",
+            "अंग्रेज़ी Atkinson Hyperlegible Next में है। Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors."),
+        Ui.t(lang, "Hindi is set in Noto Sans Devanagari. Copyright 2022 The Noto Project Authors.",
+            "हिन्दी Noto Sans Devanagari में है। Copyright 2022 The Noto Project Authors."),
+        Ui.t(lang, "Both are used under the SIL Open Font License, Version 1.1 (openfontlicense.org).",
+            "दोनों SIL Open Font License, Version 1.1 (openfontlicense.org) के तहत इस्तेमाल हुए हैं।"),
     )
 }
 

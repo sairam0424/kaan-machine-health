@@ -281,7 +281,8 @@ object Explainer {
             if (flagged) EvidenceStrength.line(record, lang)?.let { lines += it }
             if (flagged) lines += repeatAdvice(lang)
         }
-        val recent = machine.checks.takeLast(6).reversed()
+        // Only checks against the machine's current normal: after "Learn normal again" the older ones belong to a discarded normal.
+        val recent = machine.currentChecks.takeLast(6).reversed()
         if (recent.isNotEmpty()) {
             lines += t(lang, "Recent checks", "हाल की जाँचें")
             recent.forEach {

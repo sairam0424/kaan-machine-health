@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The window behind Compose: it shows for a moment at launch, so it matches the app background (no white flash). -->
+    <!-- The window behind Compose: it shows for a moment at launch, so it matches the app background (no white flash).
+         It is the light paper colour because light is the first look; MainActivity sets the window to the dark page
+         when the owner chose Dark. -->
     <style name="Theme.Kaan" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FFF6F9F8</item>
+        <item name="android:windowBackground">#FFF4F1EA</item>
     </style>
 </resources>

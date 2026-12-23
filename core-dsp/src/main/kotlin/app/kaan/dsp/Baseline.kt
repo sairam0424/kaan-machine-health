@@ -15,7 +15,7 @@ enum class DriftStatus { NORMAL, WATCH, CHANGED }
 enum class DriftPattern { NONE, OVERALL_LEVEL, SPECTRAL_SHAPE }
 
 /**
- * Decision thresholds. These are initial values and are calibrated on real machines; they are not
+ * Decision thresholds. These are initial values and have not been calibrated on real machines yet; they are not
  * claims about fault severity. [priorSigmaDb] is a floor on the per-band spread so that a baseline
  * built from only a few checks does not become hypersensitive. A baseline with fewer than
  * [minChecksForChanged] checks can raise WATCH but never CHANGED.

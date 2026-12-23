@@ -29,6 +29,7 @@ class JsonFileMachineRepository(private val dir: File) : MachineRepository {
     }
 
     override fun loadAll(): LoadedMachines {
+        sweepStaleTempFiles()
         val machines = ArrayList<Machine>()
         val unreadable = ArrayList<String>()
         for (file in dir.listFiles { f -> f.isFile && f.extension == "json" }.orEmpty()) {
@@ -68,10 +69,31 @@ class JsonFileMachineRepository(private val dir: File) : MachineRepository {
     /** Throws when the file exists but cannot be removed, so the caller never reports a deletion that did not happen. */
     override fun delete(id: String) {
         Files.deleteIfExists(fileFor(id).toPath())
+        // A crashed save can leave "machine-<id>-<digits>.json.tmp" with the machine's data in it: it goes with the machine.
+        // The pattern is exact, so the temp file of machine "a-b" is never taken for machine "a"'s.
+        val leftover = Regex("machine-${Regex.escape(id)}-\\d+\\.json\\.tmp")
+        for (file in dir.listFiles { f -> f.isFile && leftover.matches(f.name) }.orEmpty()) Files.deleteIfExists(file.toPath())
+    }
+
+    /**
+     * Removes temp files that an old crash left behind, so data the user deleted or replaced does not linger. A file
+     * younger than [STALE_TEMP_MS] may be a save in progress and is left alone.
+     */
+    private fun sweepStaleTempFiles() {
+        val cutoff = System.currentTimeMillis() - STALE_TEMP_MS
+        val pattern = Regex("machine-.+-\\d+\\.json\\.tmp")
+        for (file in dir.listFiles { f -> f.isFile && pattern.matches(f.name) && f.lastModified() < cutoff }.orEmpty()) {
+            Files.deleteIfExists(file.toPath())
+        }
     }
 
     private fun fileFor(id: String): File {
         require(Machine.ID_PATTERN.matches(id)) { "invalid machine id" }
         return File(dir, "$id.json")
+    }
+
+    private companion object {
+        /** A save takes milliseconds; a temp file this old was left by a crash. */
+        const val STALE_TEMP_MS = 10 * 60 * 1000L
     }
 }

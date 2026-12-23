@@ -11,7 +11,10 @@ enum class CancelAction {
     /** Cancel at once: nothing has been recorded yet. */
     CANCEL_NOW,
 
-    /** Do nothing: the recording is finished and is being saved, so there is nothing left to stop. */
+    /**
+     * Do nothing: the recording is finished and is being saved, a Stop is already being carried out, or (during the
+     * countdown) the tap came so soon after the start that it is the second tap of a double tap.
+     */
     IGNORE,
 }
 
@@ -45,12 +48,19 @@ class ScanLifecycle {
     var cancelRequested: Boolean = false
         private set
 
-    /** Starts a scan. Returns false, and changes nothing, when one is already running. */
+    /** When the scan was started, on the same clock as the [requestCancel] calls (see [TAP_GUARD_MS]). */
+    private var startedAtMs: Long = 0L
+
+    /**
+     * Starts a scan. Returns false, and changes nothing, when one is already running. [nowMs] is the time on any
+     * monotonic clock; pass the same clock to [requestCancel] to get the tap guard.
+     */
     @Synchronized
-    fun start(): Boolean {
+    fun start(nowMs: Long = 0L): Boolean {
         if (phase != ScanPhase.IDLE) return false
         phase = ScanPhase.COUNTDOWN
         cancelRequested = false
+        startedAtMs = nowMs
         return true
     }
 
@@ -59,10 +69,15 @@ class ScanLifecycle {
         phase = ScanPhase.RECORDING
     }
 
-    /** The sensors are released and the data is in hand. */
+    /**
+     * The sensors are released and the data is in hand. Returns false when a Stop or a leave was confirmed before this
+     * moment (it can land just as the recording ends): the screen said "Nothing will be saved", so the caller must drop
+     * the recording instead of saving it. Either way the scan is now past the point where Cancel does anything.
+     */
     @Synchronized
-    fun recordingEnded() {
+    fun recordingEnded(): Boolean {
         phase = ScanPhase.FINISHING
+        return !cancelRequested
     }
 
     @Synchronized
@@ -70,10 +85,16 @@ class ScanLifecycle {
         phase = ScanPhase.IDLE
     }
 
+    /**
+     * What Back or Cancel should do now. [nowMs] is the time on the clock given to [start]; with it, a tap that arrives
+     * within [TAP_GUARD_MS] of the start is ignored during the countdown: Cancel sits where the start button was, so a
+     * second tap of a double tap would otherwise cancel the check it just started. Without it there is no guard.
+     */
     @Synchronized
-    fun requestCancel(): CancelAction = when (phase) {
-        ScanPhase.RECORDING -> CancelAction.ASK_FIRST
-        ScanPhase.COUNTDOWN -> CancelAction.CANCEL_NOW
+    fun requestCancel(nowMs: Long = Long.MAX_VALUE): CancelAction = when (phase) {
+        // A Stop that was already confirmed is being carried out: asking again would offer to keep a recording that is dropped.
+        ScanPhase.RECORDING -> if (cancelRequested) CancelAction.IGNORE else CancelAction.ASK_FIRST
+        ScanPhase.COUNTDOWN -> if (nowMs - startedAtMs < TAP_GUARD_MS) CancelAction.IGNORE else CancelAction.CANCEL_NOW
         ScanPhase.FINISHING, ScanPhase.IDLE -> CancelAction.IGNORE
     }
 
@@ -94,5 +115,29 @@ class ScanLifecycle {
             LeftScreenAction.STOP_QUIETLY
         }
         ScanPhase.FINISHING, ScanPhase.IDLE -> LeftScreenAction.KEEP_GOING
+    }
+
+    companion object {
+        /** A Cancel tapped sooner than this after the check was started is taken for the second tap of a double tap. */
+        const val TAP_GUARD_MS = 700L
+    }
+}
+
+/** Waits in short slices so a Cancel acts within a slice, not after the whole wait. */
+object CancellableWait {
+    /**
+     * Sleeps up to [totalMs] in steps of at most [sliceMs]. Returns true as soon as [isCancelled] is seen true
+     * (before sleeping or after a slice), false when the whole time passed without a cancel.
+     */
+    fun sleep(totalMs: Long, sliceMs: Long = 100L, isCancelled: () -> Boolean, sleeper: (Long) -> Unit = { Thread.sleep(it) }): Boolean {
+        require(sliceMs > 0) { "sliceMs must be positive, or the wait would never end" }
+        var left = totalMs
+        while (left > 0) {
+            if (isCancelled()) return true
+            val step = minOf(left, sliceMs)
+            sleeper(step)
+            left -= step
+        }
+        return isCancelled()
     }
 }

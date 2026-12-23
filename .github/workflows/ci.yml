@@ -37,5 +37,9 @@ jobs:
       - name: Test the signal core, the domain logic and the laptop tool
         run: ./gradlew :core-dsp:test :domain:test :tools:test
 
+      # The look's own tests (contrast, colour-blind distance, voice-print arithmetic, label placement): plain JVM tests, no emulator.
+      - name: Test the look
+        run: ./gradlew :app:testDebugUnitTest
+
       - name: Build the debug APK
         run: ./gradlew :app:assembleDebug

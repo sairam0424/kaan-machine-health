@@ -19,6 +19,8 @@ android {
         targetSdk = 36
         versionCode = 5
         versionName = "0.5.1"
+        // Only the instrumented accessibility tests under src/androidTest use this; the shipped app does not.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -60,10 +62,35 @@ android {
 dependencies {
     implementation(project(":domain"))
 
-    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
+    implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.20.0")
+
+    // Plain JVM tests (src/test): the palette's contrast and colour-blind distances, the voice-print arithmetic and the theme choice.
+    // They need no device. Test-only: none of this is in the release app.
+    testImplementation(kotlin("test"))
+    testImplementation("junit:junit:4.13.2")
+
+    // Instrumented accessibility tests (src/androidTest). Test-only: none of these is in the release app, and
+    // ui-test-manifest only adds the test host activity to the debug build.
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+// A connected test run installs the debug app and the test app on every device it can see and removes them afterwards,
+// which deletes the app's data there. Refuse to start unless one emulator is named, so a bare run can never reach a
+// real phone: ANDROID_SERIAL=emulator-5560 ./gradlew :app:connectedDebugAndroidTest
+tasks.matching { it.name.startsWith("connected") && it.name.endsWith("AndroidTest") }.configureEach {
+    doFirst {
+        val serial = System.getenv("ANDROID_SERIAL").orEmpty()
+        check(serial.startsWith("emulator-")) {
+            "Set ANDROID_SERIAL to one emulator (for example emulator-5560) before running the connected tests. " +
+                "Got '${serial}'. Running without it would install on every connected device, including a real phone."
+        }
+    }
 }

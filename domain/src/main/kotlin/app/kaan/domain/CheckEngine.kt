@@ -145,7 +145,7 @@ object CheckEngine {
             edgesHz = audioPipeline.plan.edgesHz.toList(),
             vectors = emptyList(),
         )).withVector(snd.profile.bandDb)
-        val updated = machine.copy(vibration = vibBase, sound = soundBase, baselineSinceEpochMs = nowEpochMs)
+        val updated = machine.copy(vibration = vibBase, sound = soundBase, baselineSinceEpochMs = nowEpochMs, historyBeforeBaseline = machine.checks.size)
         return CheckOutcome.BaselineAdded(updated, updated.baselineChecks, BASELINE_CHECKS)
     }
 
@@ -192,7 +192,7 @@ object CheckEngine {
             awaitingConfirmation = shown.awaitingConfirmation,
             evidence = EvidenceStrength.levelOf(shown.status, vibDrift.status != DriftStatus.NORMAL, soundDrift.status != DriftStatus.NORMAL, flat, repeated),
         )
-        return CheckOutcome.Scored(machine.copy(checks = machine.checks + record), record, vibDrift, soundDrift)
+        return CheckOutcome.Scored(machine.withCheck(record), record, vibDrift, soundDrift)
     }
 
     /** Rebuilds the exact analysis settings a machine's baseline was recorded with. */

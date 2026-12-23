@@ -23,12 +23,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import app.kaan.ui.components.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,12 +57,18 @@ import app.kaan.ui.components.PrimaryButton
 import app.kaan.ui.components.ScreenFrame
 import app.kaan.ui.components.SectionTitle
 import app.kaan.ui.components.StatusHero
-import app.kaan.ui.components.StepDots
 import app.kaan.ui.components.TextAction
 import app.kaan.ui.motion.LocalReduceMotion
 import app.kaan.ui.motion.Motion
 import app.kaan.ui.theme.Dimens
 import app.kaan.ui.theme.StatusGlyph
+import app.kaan.ui.theme.forScript
+import app.kaan.ui.voice.LearningPrint
+import app.kaan.ui.voice.VoiceShapes
+
+/** The learning picture: shorter while its lines are only dashed, taller once real ones are drawn. */
+private val EMPTY_LEARNING_HEIGHT = 128.dp
+private val LEARNING_HEIGHT = 176.dp
 
 /** The history list is drawn in a plain column, so it shows only the newest rows. */
 private const val HISTORY_ROWS = 30
@@ -164,9 +169,10 @@ fun MachineScreen(c: AppController, machineId: String) {
         // It stops at NAME_HEADING_MAX_LINES lines: a name saved before the length limit existed cannot take the whole screen
         // (a screen reader still reads all of it).
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val name = Ui.machineName(machine, lang)
             Text(
-                Ui.machineName(machine, lang),
-                style = MaterialTheme.typography.headlineMedium,
+                name,
+                style = MaterialTheme.typography.headlineMedium.forScript(name),
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = NAME_HEADING_MAX_LINES,
                 overflow = TextOverflow.Ellipsis,
@@ -191,9 +197,9 @@ fun MachineScreen(c: AppController, machineId: String) {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.gap)) { LatestResult(machine, lang) }
         }
 
-        if (machine.checks.size >= 2) {
+        if (machine.currentChecks.size >= 2) {
             SectionTitle(Ui.t(lang, "Trend", "रुझान"))
-            KCard { TrendChart(machine.checks, lang) }
+            KCard { TrendChart(machine.currentChecks, lang) }
         }
         if (machine.checks.isNotEmpty()) History(machine, lang)
     }
@@ -221,7 +227,8 @@ private fun machineMenu(c: AppController, machine: Machine, lang: Language, onRe
     if (!machine.isSample && machine.baselineChecks > 0) {
         add(MenuAction(Ui.t(lang, "Learn normal again", "सामान्य स्थिति फिर से सिखाएँ"), onClick = onRelearn))
     }
-    if (!machine.isSample && machine.checks.isNotEmpty()) {
+    // Only a check scored against the current normal can be shared: after "Learn normal again" the old ones are history.
+    if (!machine.isSample && machine.currentCheck != null) {
         add(MenuAction(Ui.t(lang, "Share check record", "जाँच का रिकॉर्ड साझा करें")) { c.shareReport(machine.id) })
     }
     add(MenuAction(Ui.t(lang, "About and limits", "जानकारी और सीमाएँ")) { c.open(Screen.About) })
@@ -371,9 +378,13 @@ private fun LearningCard(machine: Machine, lang: Language) {
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        StepDots(
+        LearningPrint(
+            machine = machine,
             done = machine.baselineChecks,
             total = total,
+            lang = lang,
+            // Nothing recorded yet: three dashed lines need less room than three finished ones.
+            height = if (machine.baselineChecks == 0) EMPTY_LEARNING_HEIGHT else LEARNING_HEIGHT,
             description = Ui.t(
                 lang,
                 "${machine.baselineChecks} of $total normal checks done",
@@ -413,10 +424,11 @@ private fun LearningCard(machine: Machine, lang: Language) {
     }
 }
 
+/** One tip: read as one item by a screen reader, with the drawn bullet left out (it would be spoken as "bullet"). Internal for the tests. */
 @Composable
-private fun Tip(text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-        Text("•", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+internal fun Tip(text: String) {
+    Row(Modifier.mergedRow(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+        Text("•", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clearAndSetSemantics {})
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
@@ -424,7 +436,7 @@ private fun Tip(text: String) {
 /** After the baseline: the last answer first and large, then what changed. */
 @Composable
 private fun LatestResult(machine: Machine, lang: Language) {
-    val last: CheckRecord? = machine.checks.lastOrNull()
+    val last: CheckRecord? = machine.currentCheck
     if (last == null) {
         KCard {
             Text(
@@ -444,11 +456,13 @@ private fun LatestResult(machine: Machine, lang: Language) {
     val ago = Ui.ago(last.atEpochMs, lang)
     // The verdict reveal belongs to a fresh answer (the result screen); a machine screen the user comes back to
     // shows the same answer without replaying it.
+    val voice = remember(machine) { VoiceShapes.of(machine, last) }
     StatusHero(
         status = last.status,
         lang = lang,
         detail = Ui.t(lang, "Checked $ago", "$ago जाँची गई"),
         reveal = false,
+        voice = voice,
     )
     if (last.status == CheckStatus.WATCH || last.status == CheckStatus.CHANGED) {
         // The same sentence the result screen shows (a word and the number of checks it rests on, never a percentage);
@@ -457,7 +471,7 @@ private fun LatestResult(machine: Machine, lang: Language) {
             Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
         }
         SectionTitle(Ui.t(lang, "What changed", "क्या बदला"))
-        KCard { ChangeBars(last.notes, lang, animate = false) }
+        KCard { ChangeBars(last.notes, last.status, lang, animate = false) }
         Text(
             Explainer.footer(lang),
             style = MaterialTheme.typography.bodyMedium,
